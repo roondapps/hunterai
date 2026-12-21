@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HunterAI Dashboard</title>
+<style>
+  :root {
+    --bg: #0b1020; --panel: #151e32; --border: #293650; 
+    --text: #e8edf8; --accent: #55d6be; --danger: #ff5c5c; 
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+  body { background-color: var(--bg); color: var(--text); padding: 20px; }
+  
+  header { margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+  h1 { color: var(--accent); font-size: 24px; }
+  
+  .container { display: grid; grid-template-columns: 1fr 2fr; gap: 20px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+  .card h2 { font-size: 18px; margin-bottom: 15px; border-bottom: 1px solid var(--border); padding-bottom: 10px; color: var(--accent); }
+  
+  input, select, textarea { width: 100%; padding: 10px; margin-bottom: 10px; background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 5px; }
+  button { background: var(--accent); color: #000; border: none; padding: 10px 15px; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; transition: 0.2s; }
+  button:hover { opacity: 0.8; }
+  button.danger { background: var(--danger); color: #fff; }
+  
+  .program-item { background: var(--bg); border: 1px solid var(--border); padding: 10px; border-radius: 5px; margin-bottom: 10px; cursor: pointer; transition: 0.2s; }
+  .program-item:hover { border-color: var(--accent); }
+  
+  .finding-item { background: var(--bg); border-left: 4px solid var(--accent); padding: 15px; margin-bottom: 10px; border-radius: 5px; }
+  .finding-item h3 { font-size: 16px; margin-bottom: 5px; }
+  .badge { display: inline-block; padding: 3px 8px; border-radius: 12px; font-size: 12px; background: #2a3a5a; margin-right: 5px; }
+  .badge.medium { background: #ffaa00; color: #000; }
+  .badge.high { background: var(--danger); color: #fff; }
+  
+  pre { background: #000; padding: 15px; border-radius: 5px; overflow-x: auto; white-space: pre-wrap; font-size: 14px; margin-top: 10px; border: 1px solid var(--border); }
+  
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🛡️ HunterAI Dashboard</h1>
+  <span id="status-server" style="font-size: 14px;">Memeriksa server...</span>
+</header>
+
+<div class="container">
+  <!-- KOLOM KIRI: PROGRAM TARGET -->
+  <div>
+    <div class="card">
+      <h2>Tambah Program Target</h2>
+      <input type="text" id="prog-name" placeholder="Nama Program (cth: Widia Test)">
+      <input type="text" id="prog-scope" placeholder="Scope (cth: https://widia-utama.vercel.app)">
+      <label style="font-size: 14px; display: block; margin-bottom: 10px;">
+        <input type="checkbox" id="prog-auth" style="width: auto; margin-right: 5px;"> Saya memiliki izin (Authorized)
+      </label>
+      <button onclick="createProgram()">Simpan Program</button>
+    </div>
+
+    <div class="card">
+      <h2>Daftar Program</h2>
+      <div id="program-list">Belum ada program.</div>
+    </div>
+  </div>
+
+  <!-- KOLOM KANAN: FINDINGS & AI -->
+  <div>
+    <div class="card" id="findings-panel">
+      <h2 id="findings-title">Temuan Kerentanan</h2>
+      <p id="findings-empty" style="color: #888;">Pilih program di sebelah kiri untuk melihat temuan.</p>
+      <div id="findings-list"></div>
+    </div>
+
+    <div class="card hidden" id="report-panel">
+      <h2>Laporan Bug Bounty</h2>
+      <button onclick="document.getElementById('report-panel').classList.add('hidden')" style="margin-bottom: 10px; background: #444; color: white; width: auto;">Tutup Laporan</button>
+      <pre id="report-content"></pre>
+    </div>
+  </div>
+</div>
+
+<script>
+  const API_BASE = '/api/v1';
+  let currentProgramId = null;
+
+  // Cek Status Server saat halaman dimuat
+  fetch('/health').then(res => {
+    if(res.ok) document.getElementById('status-server').innerHTML = '🟢 Server Online';
+    else document.getElementById('status-server').innerHTML = '🔴 Server Error';
+  }).catch(() => document.getElementById('status-server').innerHTML = '🔴 Server Offline');
+
+  // 1. Ambil Daftar Program
+  async function loadPrograms() {
+    try {
+      const res = await fetch(`${API_BASE}/programs`);
+      const data = await res.json();
+      const list = document.getElementById('program-list');
+      
+      if (data.programs.length === 0) {
+        list.innerHTML = 'Belum ada program.';
+        return;
+      }
+
+      list.innerHTML = data.programs.map(p => `
+        <div class="program-item" onclick="loadFindings(${p.id}, '${p.name}')">
+          <strong>${p.name}</strong><br>
+          <small style="color: #888;">Scope: ${JSON.parse(p.in_scope).join(', ')}</small><br>
+          <small style="color: ${p.authorization_confirmed ? '#55d6be' : '#ff5c5c'};">
+            ${p.authorization_confirmed ? '✓ Authorized' : '✗ Unauthorized'}
+          </small>
+        </div>
+      `).join('');
+    } catch (e) { console.error(e); }
+  }
+
+  // 2. Buat Program Baru
+  async function createProgram() {
+    const name = document.getElementById('prog-name').value;
+    const scope = document.getElementById('prog-scope').value;
+    const isAuth = document.getElementById('prog-auth').checked;
+
+    if(!name || !scope) return alert('Nama dan Scope wajib diisi!');
+
+    try {
+      const res = await fetch(`${API_BASE}/programs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name,
+          platform: 'Manual',
+          in_scope: [scope],
+          out_scope: [],
+          authorization_confirmed: isAuth
+        })
+      });
+      if(res.ok) {
+        alert('Program berhasil ditambahkan!');
+        document.getElementById('prog-name').value = '';
+        document.getElementById('prog-scope').value = '';
+        document.getElementById('prog-auth').checked = false;
+        loadPrograms();
+      } else {
+        alert('Gagal menambahkan program.');
+      }
+    } catch (e) { console.error(e); }
+  }
+
+  // 3. Ambil Temuan (Findings) berdasarkan Program
+  async function loadFindings(programId, programName) {
+    currentProgramId = programId;
+    document.getElementById('findings-title').innerText = `Temuan: ${programName}`;
+    document.getElementById('report-panel').classList.add('hidden');
+    
+    try {
+      const res = await fetch(`${API_BASE}/findings/${programId}`);
+      const data = await res.json();
+      const list = document.getElementById('findings-list');
+      const emptyMsg = document.getElementById('findings-empty');
+
+      if (data.findings.length === 0) {
+        list.innerHTML = '';
+        emptyMsg.style.display = 'block';
+        emptyMsg.innerText = 'Belum ada temuan untuk program ini.';
+        return;
+      }
+
+      emptyMsg.style.display = 'none';
+      list.innerHTML = data.findings.map(f => `
+        <div class="finding-item">
+          <h3>${f.title}</h3>
+          <div style="margin-bottom: 10px;">
+            <span class="badge ${f.severity.toLowerCase()}">${f.severity}</span>
+            <span class="badge">CVSS: ${f.cvss_score || 'N/A'}</span>
+            <span class="badge">${f.verification_status}</span>
+          </div>
+          <p style="font-size: 14px; color: #ccc; margin-bottom: 10px;">${f.description.substring(0, 150)}...</p>
+          
+          <div style="display: flex; gap: 10px;">
+            <button onclick="analyzeFinding(${f.id})" style="width: auto; background: #6b5b95; color: white;">🤖 Analyze AI</button>
+            <button onclick="getReport(${f.id})" style="width: auto; background: #444; color: white;">📄 Lihat Laporan</button>
+          </div>
+        </div>
+      `).join('');
+    } catch (e) { console.error(e); }
+  }
+
+  // 4. Jalankan Analisis AI
+  async function analyzeFinding(findingId) {
+    alert('Memanggil AI, mohon tunggu sebentar...');
+    try {
+      const res = await fetch(`${API_BASE}/findings/${findingId}/analyze`, { method: 'POST' });
+      if(res.ok) {
+        alert('Analisis AI Selesai!');
+        loadFindings(currentProgramId, document.getElementById('findings-title').innerText.replace('Temuan: ', ''));
+      } else {
+        const err = await res.json();
+        alert('Gagal: ' + err.detail);
+      }
+    } catch (e) { console.error(e); }
+  }
+
+  // 5. Ambil Laporan Markdown
+  async function getReport(findingId) {
+    try {
+      const res = await fetch(`${API_BASE}/findings/${findingId}/report`);
+      const markdown = await res.text();
+      
+      document.getElementById('report-content').innerText = markdown;
+      document.getElementById('report-panel').classList.remove('hidden');
+      document.getElementById('report-panel').scrollIntoView({ behavior: 'smooth' });
+    } catch (e) { console.error(e); }
+  }
+
+  // Jalankan saat halaman dibuka
+  loadPrograms();
+</script>
+</body>
+</html>

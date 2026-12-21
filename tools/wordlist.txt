@@ -1,0 +1,9 @@
+admin
+login
+.env
+.git/config
+backup.zip
+config.php
+db.sql
+api
+test
