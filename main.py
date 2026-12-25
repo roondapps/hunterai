@@ -18,6 +18,7 @@ from ai_service import analyze_program_with_provider, chat_with_provider, analyz
 from intelligence import analyze_program
 from database import initialize_database, get_connection
 from scope_policy import ScopePolicy
+from asset_inventory import AssetInventoryError, add_asset, list_assets, delete_asset
 from agent_lifecycle import (
     AgentLifecycleError, create_agent_task, decide_approval,
     list_agent_tasks, list_approvals, list_audit_logs,
@@ -119,6 +120,47 @@ def decide_agent_approval(approval_id: int, data: ApprovalDecisionInput):
 @app.get("/api/v1/audit-logs")
 def get_audit_logs(limit: int = 100):
     return {"total": len(list_audit_logs(limit)), "logs": list_audit_logs(limit)}
+
+
+class AssetInput(BaseModel):
+    program_id: int = Field(gt=0)
+    asset_url: str = Field(min_length=1, max_length=2048)
+    asset_type: str = Field(default="host", max_length=30)
+    discovery_source: str = Field(default="manual", max_length=30)
+    notes: str = Field(default="", max_length=2000)
+    actor: str = Field(default="local-operator", max_length=120)
+
+
+@app.post("/api/v1/assets", status_code=201)
+def create_asset(data: AssetInput):
+    try:
+        return add_asset(
+            data.program_id, data.asset_url, data.asset_type,
+            data.discovery_source, data.notes, data.actor
+        )
+    except AssetInventoryError as exc:
+        message = str(exc)
+        status_code = 404 if message == "Program not found" else 403 if "scope" in message.lower() or "authorization" in message.lower() else 422
+        raise HTTPException(status_code, detail=message)
+
+
+@app.get("/api/v1/programs/{program_id}/assets")
+def get_program_assets(program_id: int, status: str | None = None):
+    with get_connection() as conn:
+        if conn.execute("SELECT id FROM programs WHERE id = ?", (program_id,)).fetchone() is None:
+            raise HTTPException(404, "Program not found")
+    assets = list_assets(program_id, status)
+    return {"total": len(assets), "assets": assets}
+
+
+@app.delete("/api/v1/assets/{asset_id}")
+def remove_asset(asset_id: int, actor: str = "local-operator"):
+    try:
+        if not delete_asset(asset_id, actor):
+            raise HTTPException(404, "Asset not found")
+        return {"message": "Asset deleted"}
+    except AssetInventoryError as exc:
+        raise HTTPException(422, detail=str(exc))
 
 
 # --- ROUTES: BASIC & PROGRAMS ---
