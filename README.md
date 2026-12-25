@@ -59,6 +59,12 @@ uvicorn main:app --host 127.0.0.1 --port 8000
 
 Keep the service bound to localhost unless you have explicitly configured a strong API token and hardened the deployment. API routes under `/api/v1/` require `HUNTERAI_API_TOKEN` when configured. If no token is configured, remote clients are rejected (503); loopback-only access remains available for local development. When a token is configured, every API client—including localhost—must send it using `X-HunterAI-Token` or `Authorization: Bearer`. Keep the token secret and use HTTPS for any remote deployment. This is a single shared-token gate, not multi-user authentication or role-based access control; those remain future hardening work.
 
+## RBAC foundation (Phase 7)
+
+The repository now includes a persistent `users` table and tested role-policy primitives for `admin`, `analyst`, `reviewer`, and `viewer`. Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes (never plaintext); inactive users cannot authenticate; user creation and activation changes are audited. The role matrix is deny-by-default for unknown roles.
+
+**Important:** this is the RBAC foundation only. User login/session issuance and enforcement on every API route are not yet connected to HTTP middleware, so the existing shared `HUNTERAI_API_TOKEN` remains the actual API access gate. Do not treat the role definitions as active multi-user protection until the integration phase is complete.
+
 ## Tests
 
 ```bash
@@ -76,4 +82,5 @@ Copy `.env.example` to `.env`. Never commit API keys, tokens, database files, or
 3. Approval-gated agent task lifecycle and audit trail (**implemented on the Phase 3 branch; CI validation pending**).
 4. Scope-bound asset inventory (**merged to main; CI passed**); manual and passive-import records are rechecked against authorized scope, with no active network probing in inventory APIs.
 5. Human-reviewed findings, evidence records, audit events, and persisted draft reports (**implemented on the Phase 5 branch; CI validation pending**).
-6. Initial fail-closed API token gate and remote-access protection (**implemented on the Phase 6 branch; CI validation pending**); multi-user identity, role-based access control, rate limiting, and production deployment hardening remain outstanding.
+6. Initial fail-closed API token gate and remote-access protection (**merged; CI passed**); multi-user identity, role-based access control, rate limiting, and production deployment hardening remain outstanding.
+7. RBAC foundation: persistent user schema, salted password hashing, role-permission matrix, inactive-user checks, and audit events (**implemented; HTTP login and route enforcement still pending**).
