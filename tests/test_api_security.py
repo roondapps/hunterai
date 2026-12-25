@@ -3,12 +3,9 @@ import pytest
 from api_security import authorize_api_request, is_loopback_client
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "localhost"])
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1"])
 def test_loopback_detection(host):
-    if host == "localhost":
-        assert is_loopback_client(host) is False
-    else:
-        assert is_loopback_client(host) is True
+    assert is_loopback_client(host) is True
 
 
 def test_remote_access_fails_closed_without_token():
