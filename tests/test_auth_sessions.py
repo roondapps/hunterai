@@ -70,7 +70,8 @@ def test_session_can_be_revoked_once(db):
 def test_expired_session_is_rejected(db, monkeypatch):
     user = _user()
     token = auth_sessions.create_session(user["id"], ttl_seconds=1)["access_token"]
-    monkeypatch.setattr(auth_sessions.time, "time", lambda: time.time() + 2)
+    future = time.time() + 2
+    monkeypatch.setattr(auth_sessions.time, "time", lambda: future)
     assert auth_sessions.resolve_session(token) is None
 
 
