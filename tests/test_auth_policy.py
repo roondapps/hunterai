@@ -23,3 +23,6 @@ def test_route_permission_matrix(role, method, path, expected):
 
 def test_unknown_api_route_fails_closed():
     assert required_permission("GET", "/api/v1/not-mapped") == "__deny__"
+    assert required_permission("GET", "/api/v1/programs/future-endpoint") == "__deny__"
+    assert required_permission("POST", "/api/v1/agent/approvals/2/decision") == "approvals.decide"
+    assert required_permission("GET", "/api/v1/agent/approvals/2/decision") == "__deny__"
