@@ -68,10 +68,6 @@ class StatusUpdate(BaseModel):
 class ChatInput(BaseModel):
     message: str
 
-class EvidenceInput(BaseModel):
-    evidence_type: str
-    content: str
-
 class ScanJobInput(BaseModel):
     program_id: int
     scan_type: str
