@@ -1,20 +1,41 @@
+"""Local-only XSS teaching lab helpers; never targets public hosts."""
+from ipaddress import ip_address
+from urllib.parse import urlsplit
+
 import requests
+
 from database import get_connection
 
-def test_xss_lab(target_url):
-    """
-    Simulasi scanner XSS sederhana.
-    HANYA GUNAKAN PADA LAB LOKAL SEPERTI DVWA / PORTSWIGGER.
-    """
-    payload = "<script>alert('XSS')</script>"
-    # Contoh parameter yang sering rentan (sesuaikan dengan lab Anda)
-    params = {"q": payload} 
-    
+
+def _is_loopback_url(target_url: str) -> bool:
     try:
-        # Peringatan: Dalam praktik nyata, pastikan Anda punya izin!
-        response = requests.get(target_url, params=params, timeout=5)
-        
-        # Logika sederhana: jika payload muncul mentah di HTML, anggap vulnerable
+        parsed = urlsplit(target_url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return False
+        if parsed.username or parsed.password:
+            return False
+        if parsed.hostname.lower() == "localhost":
+            return True
+        return ip_address(parsed.hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def test_xss_lab(target_url: str):
+    """Run the intentionally harmless reflection check against loopback only."""
+    if not _is_loopback_url(target_url):
+        return {
+            "vulnerable": False,
+            "error": "Lab scanner hanya boleh digunakan pada localhost/loopback."
+        }
+    payload = "<script>alert('XSS')</script>"
+    try:
+        response = requests.get(
+            target_url,
+            params={"q": payload},
+            timeout=5,
+            allow_redirects=False
+        )
         if payload in response.text:
             return {
                 "vulnerable": True,
@@ -22,80 +43,42 @@ def test_xss_lab(target_url):
                 "evidence": f"Payload terpantul di response. URL: {response.url}"
             }
         return {"vulnerable": False}
-    except Exception as e:
-        return {"vulnerable": False, "error": str(e)}
+    except requests.RequestException as exc:
+        return {"vulnerable": False, "error": str(exc)}
+
 
 def save_finding_to_db(program_id, scan_type, title, evidence_content):
-    """Menyimpan hasil ke database"""
+    """Save a manually reviewed local-lab result to the database."""
     with get_connection() as conn:
-        # 1. Buat Scan Job
         cursor = conn.execute(
             "INSERT INTO scan_jobs (program_id, scan_type, status) VALUES (?, ?, 'completed')",
             (program_id, scan_type)
         )
         job_id = cursor.lastrowid
-        
-        # 2. Simpan Raw Result
         cursor = conn.execute(
             "INSERT INTO scan_results (scan_job_id, raw_output) VALUES (?, ?)",
-            (job_id, "Simulated scan output")
+            (job_id, "Local lab scan output")
         )
         result_id = cursor.lastrowid
-        
-        # 3. Simpan Finding
         cursor = conn.execute(
-            """INSERT INTO findings 
-               (program_id, scan_result_id, title, severity, description) 
+            """INSERT INTO findings
+               (program_id, scan_result_id, title, severity, description)
                VALUES (?, ?, ?, ?, ?)""",
-            (program_id, result_id, title, "Medium", "Ditemukan kerentanan pada parameter input.")
+            (
+                program_id, result_id, title, "Unverified",
+                "Local lab signal; requires human verification."
+            )
         )
         finding_id = cursor.lastrowid
-        
-        # 4. Simpan Evidence
         conn.execute(
             "INSERT INTO evidence (finding_id, evidence_type, content) VALUES (?, ?, ?)",
             (finding_id, "request_response", evidence_content)
         )
-        
         conn.commit()
         return finding_id
 
-# --- CARA PENGGUNAAN ---
-# --- CARA PENGGUNAAN ---
+
 if __name__ == "__main__":
-    print("Simulasi Scanner Lab Dimulai...")
-    
-    # Ganti dengan ID program web Widia Utama Anda
-    program_id_target = 2 
-    
-    # Ganti dengan URL web Anda
-    target_lab_url = "https://widia-utama.vercel.app" 
-    
-    print(f"Menguji XSS di: {target_lab_url}")
-    
-    # Kita tidak menggunakan parameter '?q=' karena web Anda mungkin tidak memakainya.
-    # Kita modifikasi sedikit fungsinya agar menembak URL langsung.
-    import requests
-    
-    payload = "<script>alert('XSS')</script>"
-    try:
-        # Menembak URL langsung
-        response = requests.get(target_lab_url, timeout=10)
-        
-        # Cek apakah ada form atau input di web Anda
-        if payload in response.text:
-            print("Bingo! XSS terdeteksi.")
-            # (Kode simpan ke DB tetap sama seperti sebelumnya)
-            fid = save_finding_to_db(
-                program_id_target, 
-                "xss_simulation", 
-                "Reflected XSS pada parameter",
-                f"Payload terpantul di response. URL: {response.url}"
-            )
-            print(f"Temuan disimpan dengan ID: {fid}")
-        else:
-            print("Tidak ada XSS yang terdeteksi secara langsung.")
-            print("Catatan: Ini normal untuk web statis (Vercel). Untuk uji XSS nyata, pastikan web Anda memiliki form input yang memproses data (seperti PHP/Node.js).")
-            
-    except Exception as e:
-        print(f"Error: {str(e)}")
+    target = "http://127.0.0.1:8080/"
+    print("Simulasi XSS hanya untuk lab lokal:", target)
+    print(test_xss_lab(target))

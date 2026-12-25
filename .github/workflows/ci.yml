@@ -1,0 +1,50 @@
+name: HunterAI CI
+
+on:
+  push:
+    branches: ["main", "enterprise/**"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    name: Python tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run tests
+        run: pytest -q
+
+  cpp-build:
+    name: Build C++ research tools
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install compiler dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ libcurl4-openssl-dev
+      - name: Compile C++ tools
+        run: |
+          mkdir -p build
+          g++ -std=c++17 -O2 -pthread tools/fast_scanner.cpp -o build/fast_scanner
+          g++ -std=c++17 -O2 -pthread tools/port_scanner.cpp -o build/port_scanner
+          g++ -std=c++17 -O2 -pthread tools/fast_fuzzer.cpp -lcurl -o build/fast_fuzzer
+          g++ -std=c++17 -O2 -pthread tools/cpp_web_fuzzer.cpp -lcurl -o build/cpp_web_fuzzer
+          g++ -std=c++17 -O2 -pthread tools/deep_recon.cpp -lcurl -o build/deep_recon
+          g++ -std=c++17 -O2 -pthread tools/subdomain_enum.cpp -lcurl -o build/subdomain_enum

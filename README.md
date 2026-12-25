@@ -1,0 +1,77 @@
+# RONDAPPS HunterAI
+
+Enterprise-oriented cybersecurity research assistant for **authorized** bug bounty and defensive security work.
+
+## Architecture direction
+
+HunterAI is being evolved in phases while retaining its existing FastAPI backend, SQLite data, browser dashboard, AI provider integration, and C++ research utilities.
+
+- **Core:** API, configuration, database, and automated tests.
+- **Intelligence:** local rule engine and optional external model providers.
+- **Agent orchestration:** task planning, approval gates, and auditable execution (roadmap).
+- **Research:** scope-bound asset discovery and security assessment.
+- **Operations:** findings, evidence, reports, and dashboard.
+- **Production security:** authentication, authorization, secrets management, monitoring, and deployment hardening.
+
+## Current capabilities
+
+- FastAPI backend and browser dashboard.
+- SQLite storage for programs, scan jobs, findings, evidence, reports, and audit data.
+- Rule-based local program analysis.
+- Optional OpenAI-compatible AI analysis.
+- Existing C++ research utilities and an isolated XSS teaching lab.
+- Initial fail-closed scope policy and unit tests.
+- GitHub Actions checks for Python tests and C++ compilation.
+
+## Authorization and scope safety
+
+HunterAI is a research assistant, not an authorization service. Obtain written permission and verify the official program policy before any active assessment.
+
+- Exact in-scope hosts are accepted.
+- Wildcard entries such as `*.example.com` are used only to discover subdomains passively; the apex/root is not actively scanned unless separately listed.
+- Discovered subdomains are actively assessed only when the scope policy explicitly allows them.
+- Out-of-scope entries take precedence and block the named host and its descendants.
+- Invalid scope entries cause the policy to fail closed.
+- Crawler redirects are not followed.
+- Standalone scanner endpoints are temporarily disabled; use the authorized program workflow.
+- The XSS teaching helper is restricted to loopback/localhost.
+
+Scanner signals are **unverified** and require human review. AI output is advisory and must never be treated as proof of a vulnerability.
+
+## Setup
+
+Use Python 3.10 or newer.
+
+```bash
+python -m venv .venv
+# Linux/macOS
+source .venv/bin/activate
+# Windows PowerShell: .venv\\Scripts\\Activate.ps1
+pip install -r requirements.txt
+cp .env.example .env
+uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+- Dashboard: http://127.0.0.1:8000/dashboard
+- API documentation: http://127.0.0.1:8000/docs
+
+Keep the service bound to localhost. Authentication and deployment hardening are not yet complete; do not expose this API publicly.
+
+## Tests
+
+```bash
+pytest -q
+```
+
+## Configuration
+
+Copy `.env.example` to `.env`. Never commit API keys, tokens, database files, or private evidence. External AI providers may receive the data included in analysis requests; review provider privacy and retention policies first.
+
+## Roadmap
+
+1. Core architecture, dependency management, scope-policy tests, and CI.
+2. Provider abstraction, model configuration, and safe AI orchestration.
+3. Agent task lifecycle, approval gates, and auditability.
+4. Scope-bound asset inventory and passive/low-impact research.
+5. Findings, evidence, reporting, and dashboard improvements.
+6. Authentication, authorization, deployment hardening, and release validation.
