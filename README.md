@@ -59,11 +59,31 @@ uvicorn main:app --host 127.0.0.1 --port 8000
 
 Keep the service bound to localhost unless you have explicitly configured a strong API token and hardened the deployment. API routes under `/api/v1/` require `HUNTERAI_API_TOKEN` when configured. If no token is configured, remote clients are rejected (503); loopback-only access remains available for local development. When a token is configured, every API client—including localhost—must send it using `X-HunterAI-Token` or `Authorization: Bearer`. Keep the token secret and use HTTPS for any remote deployment. This is a single shared-token gate, not multi-user authentication or role-based access control; those remain future hardening work.
 
-## RBAC foundation (Phase 7)
+## User authentication and RBAC (Phase 7)
 
-The repository now includes a persistent `users` table and tested role-policy primitives for `admin`, `analyst`, `reviewer`, and `viewer`. Passwords are stored as salted PBKDF2-HMAC-SHA256 hashes (never plaintext); inactive users cannot authenticate; user creation and activation changes are audited. The role matrix is deny-by-default for unknown roles.
+The API now supports named users, login sessions, and route-level role checks.
 
-**Important:** this is the RBAC foundation only. User login/session issuance and enforcement on every API route are not yet connected to HTTP middleware, so the existing shared `HUNTERAI_API_TOKEN` remains the actual API access gate. Do not treat the role definitions as active multi-user protection until the integration phase is complete.
+- Bootstrap the first administrator once, on the server, before exposing the API:
+
+```bash
+export HUNTERAI_BOOTSTRAP_USERNAME=admin
+export HUNTERAI_BOOTSTRAP_PASSWORD='use-a-unique-password-of-at-least-12-characters'
+python bootstrap_admin.py
+unset HUNTERAI_BOOTSTRAP_PASSWORD
+```
+
+The bootstrap command refuses to run after any account exists. Do not put the bootstrap password in source control, shell history, or a shared log. Keep the existing `HUNTERAI_API_TOKEN` configured for remote deployments and use HTTPS.
+
+- `POST /api/v1/auth/login` accepts username/password and returns an opaque bearer session (maximum lifetime 24 hours).
+- `GET /api/v1/auth/me` returns the authenticated account; `POST /api/v1/auth/logout` revokes the current session.
+- Send the shared API token in `X-HunterAI-Token` and the user session in `Authorization: Bearer <session>` after accounts have been provisioned.
+- `GET/POST /api/v1/users` and `PATCH /api/v1/users/{id}/active` are restricted to admins.
+- Session tokens are random and only their SHA-256 digests are stored. Inactive accounts cannot use existing sessions.
+- Route permissions are mapped explicitly; unknown API routes are denied for authenticated users.
+- Roles: admin manages users and all capabilities; analyst manages programs/assets/findings and can start scoped tasks; reviewer reads records and decides approvals; viewer has read-only access.
+
+Before the first user account exists, the previous shared-token/local-loopback access behavior remains available for initial setup. After the first account is created, all API routes except login require both the shared API gate and a valid user session.
+
 
 ## Tests
 
@@ -78,9 +98,10 @@ Copy `.env.example` to `.env`. Never commit API keys, tokens, database files, or
 ## Roadmap
 
 1. Core architecture, dependency management, scope-policy tests, and CI.
-2. Provider abstraction, model configuration, and safe AI orchestration (**implemented on the Phase 2 branch; CI validation pending**).
-3. Approval-gated agent task lifecycle and audit trail (**implemented on the Phase 3 branch; CI validation pending**).
-4. Scope-bound asset inventory (**merged to main; CI passed**); manual and passive-import records are rechecked against authorized scope, with no active network probing in inventory APIs.
-5. Human-reviewed findings, evidence records, audit events, and persisted draft reports (**implemented on the Phase 5 branch; CI validation pending**).
-6. Initial fail-closed API token gate and remote-access protection (**merged; CI passed**); multi-user identity, role-based access control, rate limiting, and production deployment hardening remain outstanding.
-7. RBAC foundation: persistent user schema, salted password hashing, role-permission matrix, inactive-user checks, and audit events (**implemented; HTTP login and route enforcement still pending**).
+2. Provider abstraction, model configuration, and safe AI orchestration (**merged; CI passed**).
+3. Approval-gated agent task lifecycle and audit trail (**merged; CI passed**).
+4. Scope-bound asset inventory (**merged; CI passed**).
+5. Human-reviewed findings, evidence records, audit events, and persisted draft reports (**merged; CI passed**).
+6. Initial fail-closed API token gate and remote-access protection (**merged; CI passed**).
+7. RBAC foundation, revocable sessions, login/logout, admin user management, and route-level permission checks (**implementation in review; CI required**).
+8. Remaining deployment hardening: rate limiting, TLS/reverse-proxy configuration, CORS allowlist cleanup, secret rotation, and API middleware integration tests.
