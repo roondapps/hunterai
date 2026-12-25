@@ -55,9 +55,11 @@ uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
 - Dashboard: http://127.0.0.1:8000/dashboard
-- API documentation: http://127.0.0.1:8000/docs
+- API documentation is disabled by default. Enable it locally with `HUNTERAI_ENABLE_DOCS=true` in `.env`, then open http://127.0.0.1:8000/docs.
 
-Keep the service bound to localhost unless you have explicitly configured a strong API token and hardened the deployment. API routes under `/api/v1/` require `HUNTERAI_API_TOKEN` when configured. If no token is configured, remote clients are rejected (503); loopback-only access remains available for local development. When a token is configured, every API client—including localhost—must send it using `X-HunterAI-Token` or `Authorization: Bearer`. Keep the token secret and use HTTPS for any remote deployment. This is a single shared-token gate, not multi-user authentication or role-based access control; those remain future hardening work.
+Keep the service bound to localhost unless you have explicitly configured a strong API token and hardened the deployment. API routes under `/api/v1/` require `HUNTERAI_API_TOKEN` when configured. If no token is configured, remote clients are rejected (503); loopback-only access remains available for local development. When a token is configured, every API client—including localhost—must send it using `X-HunterAI-Token` or `Authorization: Bearer`. Keep the token secret and use HTTPS for any remote deployment.
+
+After the first administrator is bootstrapped, requests also require a valid user session and the permission assigned to that user's role. Login attempts are throttled per normalized username and client IP: five failed attempts in a 15-minute window trigger a 15-minute lockout. A successful login clears that key's failed-attempt record. CORS origins are configured through the comma-separated `HUNTERAI_CORS_ORIGINS` variable; the default only permits localhost development origins. Set this to the exact trusted frontend origins for your deployment. API docs, ReDoc, and the OpenAPI schema remain disabled unless `HUNTERAI_ENABLE_DOCS=true`.
 
 ## User authentication and RBAC (Phase 7)
 
@@ -105,4 +107,5 @@ Copy `.env.example` to `.env`. Never commit API keys, tokens, database files, or
 5. Human-reviewed findings, evidence records, audit events, and persisted draft reports (**merged; CI passed**).
 6. Initial fail-closed API token gate and remote-access protection (**merged; CI passed**).
 7. RBAC foundation, revocable sessions, login/logout, admin user management, and route-level permission checks (**implementation in review; CI required**).
-8. Remaining deployment hardening: rate limiting, TLS/reverse-proxy configuration, CORS allowlist cleanup, secret rotation, and API middleware integration tests.
+8. Authentication hardening: database-backed login throttling, middleware integration tests, configurable CORS, and disabled-by-default API docs (**in review; CI required**).
+9. Remaining production work: TLS/reverse-proxy configuration, secret rotation, backups, monitoring, and deployment-specific security review.
