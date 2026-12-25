@@ -9,6 +9,7 @@ services:
     environment:
       HUNTERAI_API_TOKEN: ${HUNTERAI_API_TOKEN:?Set a strong HUNTERAI_API_TOKEN in the deployment environment}
       HUNTERAI_DB_PATH: /data/hunterai.db
+      HUNTERAI_ENV_PATH: /data/.env
       HUNTERAI_CORS_ORIGINS: ${HUNTERAI_CORS_ORIGINS:-}
       HUNTERAI_ENABLE_DOCS: "false"
       AI_PROVIDER: ${AI_PROVIDER:-local}
