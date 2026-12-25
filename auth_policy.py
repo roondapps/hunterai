@@ -25,6 +25,9 @@ def required_permission(method: str, path: str) -> str | None:
     if path == "/api/v1/users" and method == "GET":
         return "users.manage"
 
+    if path == "/api/v1/settings":
+        return "users.manage"
+
     if path == "/api/v1/audit-logs":
         return "audit.read" if method == "GET" else "users.manage"
 
@@ -47,13 +50,16 @@ def required_permission(method: str, path: str) -> str | None:
         return "programs.write" if method in {"POST", "PUT", "PATCH", "DELETE"} else "programs.read"
 
     if path.startswith("/api/v1/findings"):
-        if method in {"POST", "PATCH", "DELETE"}:
+        if method in {"POST", "PUT", "PATCH", "DELETE"}:
             return "findings.write"
         return "findings.read"
 
     if path.startswith("/api/v1/scans"):
         if method == "POST" or path.endswith("/start"):
             return "scans.run"
+        return "programs.read"
+
+    if path == "/api/v1/ai/chat":
         return "programs.read"
 
     if path.startswith("/api/v1/ai/"):
