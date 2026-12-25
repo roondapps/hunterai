@@ -81,7 +81,7 @@ def required_permission(method: str, path: str) -> str | None:
     if re.fullmatch(r"/api/v1/ai/analyze/\d+", path) and method == "GET":
         return "programs.read"
     if re.fullmatch(r"/api/v1/ai/external/\d+", path) and method == "POST":
-        return "programs.read"
+        return "ai.use"
 
     # Every unmapped route or method is denied by default.
     return "__deny__"

@@ -1,0 +1,78 @@
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+
+import auth_sessions
+import login_rate_limit
+import main
+import rbac
+
+
+@pytest.fixture
+def client(monkeypatch):
+    conn = sqlite3.connect(":memory:", check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.executescript("""
+        CREATE TABLE users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL,
+            password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
+            role TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1
+        );
+        CREATE TABLE user_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+            token_hash TEXT UNIQUE NOT NULL, expires_at INTEGER NOT NULL,
+            revoked_at INTEGER, created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT,
+            action TEXT NOT NULL, details TEXT
+        );
+    """)
+    for module in (main, auth_sessions, login_rate_limit, rbac):
+        monkeypatch.setattr(module, "get_connection", lambda: conn)
+    monkeypatch.setenv("HUNTERAI_API_TOKEN", "test-shared-token")
+    monkeypatch.setattr(main, "chat_with_provider", lambda message: {"reply": "ok"})
+    yield TestClient(main.app), conn
+    conn.close()
+
+
+def _headers(token):
+    return {"X-HunterAI-Token": "test-shared-token", "Authorization": f"Bearer {token}"}
+
+
+def test_middleware_requires_session_and_enforces_ai_role(client):
+    http, conn = client
+    viewer = rbac.create_user("viewer1", "secure-password-123", "viewer")
+    viewer_token = auth_sessions.create_session(viewer["id"])["access_token"]
+    denied = http.post("/api/v1/ai/chat", json={"message": "hello"}, headers=_headers(viewer_token))
+    assert denied.status_code == 403
+
+    analyst = rbac.create_user("analyst1", "secure-password-123", "analyst")
+    analyst_token = auth_sessions.create_session(analyst["id"])["access_token"]
+    allowed = http.post("/api/v1/ai/chat", json={"message": "hello"}, headers=_headers(analyst_token))
+    assert allowed.status_code == 200
+    assert allowed.json() == {"reply": "ok"}
+
+
+def test_middleware_fails_closed_for_unknown_routes_and_missing_session(client):
+    http, conn = client
+    admin = rbac.create_user("admin1", "secure-password-123", "admin")
+    token = auth_sessions.create_session(admin["id"])["access_token"]
+    unknown = http.get("/api/v1/not-a-real-route", headers=_headers(token))
+    assert unknown.status_code == 403
+    missing = http.get("/api/v1/programs", headers={"X-HunterAI-Token": "test-shared-token"})
+    assert missing.status_code == 401
+
+
+def test_cors_preflight_is_handled_before_authentication(client):
+    http, conn = client
+    response = http.options(
+        "/api/v1/auth/login",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
