@@ -3,6 +3,8 @@ from fpdf import FPDF
 import io
 from fastapi.responses import StreamingResponse
 import os
+from pathlib import Path
+from dotenv import load_dotenv
 from fastapi import BackgroundTasks
 import requests
 from contextlib import asynccontextmanager
@@ -14,6 +16,9 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field
 from api_security import authorize_api_request
+
+# Load the shared API token before middleware evaluates the first request.
+load_dotenv(Path(__file__).parent / ".env", override=True)
 
 from provider_manager import list_providers, get_provider_status, save_provider_config
 from ai_engine import local_analyze
