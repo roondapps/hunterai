@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from fastapi import BackgroundTasks
 import requests
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +16,9 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field
 from api_security import authorize_api_request
+from auth_sessions import create_session, resolve_session, revoke_session
+from auth_policy import permission_allowed
+from rbac import RBACError, authenticate_user, create_user, set_user_active
 
 # Load the shared API token before middleware evaluates the first request.
 load_dotenv(Path(__file__).parent / ".env", override=True)
@@ -55,20 +58,40 @@ class APIAccessMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         configured_token = os.getenv("HUNTERAI_API_TOKEN", "")
-        supplied_token = request.headers.get("x-hunterai-token", "")
         authorization = request.headers.get("authorization", "")
-        if not supplied_token and authorization.lower().startswith("bearer "):
-            supplied_token = authorization[7:].strip()
+        bearer = authorization[7:].strip() if authorization.lower().startswith("bearer ") else ""
+        supplied_token = request.headers.get("x-hunterai-token", "")
+        try:
+            with get_connection() as conn:
+                user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        except Exception:
+            return JSONResponse(status_code=503, content={"detail": "Authentication store unavailable"})
 
+        if not supplied_token and (user_count == 0 or path == "/api/v1/auth/login"):
+            supplied_token = bearer
         client_host = request.client.host if request.client else None
-        allowed, status_code, message = authorize_api_request(
-            configured_token, supplied_token, client_host
-        )
+        allowed, status_code, message = authorize_api_request(configured_token, supplied_token, client_host)
         if not allowed:
             headers = {"WWW-Authenticate": "Bearer"} if status_code == 401 else None
             return JSONResponse(status_code=status_code, content={"detail": message}, headers=headers)
-        return await call_next(request)
 
+        if user_count == 0 and (
+            path in {"/api/v1/users", "/api/v1/auth/me", "/api/v1/auth/logout"}
+            or path.startswith("/api/v1/users/")
+        ):
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "Initialize the first administrator with bootstrap_admin.py before using account endpoints"},
+            )
+
+        if user_count > 0 and path != "/api/v1/auth/login":
+            user = resolve_session(bearer)
+            if user is None:
+                return JSONResponse(status_code=401, content={"detail": "A valid user session is required"}, headers={"WWW-Authenticate": "Bearer"})
+            if not permission_allowed(user["role"], request.method, path):
+                return JSONResponse(status_code=403, content={"detail": "Insufficient role permission"})
+            request.state.user = user
+        return await call_next(request)
 
 app.add_middleware(APIAccessMiddleware)
 
@@ -86,6 +109,18 @@ app.add_middleware(
 )
 
 # --- MODELS ---
+class LoginInput(BaseModel):
+    username: str = Field(min_length=1, max_length=80)
+    password: str = Field(min_length=1, max_length=1024)
+
+class UserCreateInput(BaseModel):
+    username: str = Field(min_length=1, max_length=80)
+    password: str = Field(min_length=12, max_length=1024)
+    role: str = Field(min_length=1, max_length=20)
+
+class UserActiveInput(BaseModel):
+    is_active: bool
+
 class ProgramInput(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     platform: str = Field(default="Unknown", max_length=100)
@@ -133,6 +168,51 @@ class EvidenceInput(BaseModel):
     content: str = Field(min_length=1, max_length=20000)
     actor: str = Field(default="local-operator", max_length=120)
 
+
+@app.post("/api/v1/auth/login")
+def login(data: LoginInput):
+    user = authenticate_user(data.username, data.password)
+    if user is None:
+        raise HTTPException(401, detail="Invalid username or password")
+    try:
+        session = create_session(user["id"])
+    except Exception:
+        raise HTTPException(503, detail="Unable to create user session")
+    return {"user": user, **session}
+
+@app.post("/api/v1/auth/logout")
+def logout(request: Request):
+    authorization = request.headers.get("authorization", "")
+    token = authorization[7:].strip() if authorization.lower().startswith("bearer ") else ""
+    revoke_session(token)
+    return {"message": "Session revoked"}
+
+@app.get("/api/v1/auth/me")
+def current_user(request: Request):
+    return {"user": request.state.user}
+
+@app.get("/api/v1/users")
+def get_users():
+    with get_connection() as conn:
+        rows = conn.execute("SELECT id, username, role, is_active, created_at FROM users ORDER BY id").fetchall()
+    return {"total": len(rows), "users": [dict(row) for row in rows]}
+
+@app.post("/api/v1/users", status_code=201)
+def add_user(data: UserCreateInput, request: Request):
+    try:
+        return create_user(data.username, data.password, data.role, request.state.user["username"])
+    except RBACError as exc:
+        raise HTTPException(422, detail=str(exc))
+
+@app.patch("/api/v1/users/{user_id}/active")
+def change_user_active(user_id: int, data: UserActiveInput, request: Request):
+    try:
+        changed = set_user_active(user_id, data.is_active, request.state.user["username"])
+    except RBACError as exc:
+        raise HTTPException(422, detail=str(exc))
+    if not changed:
+        raise HTTPException(404, detail="User not found or state unchanged")
+    return {"message": "User status updated", "user_id": user_id, "is_active": data.is_active}
 
 @app.post("/api/v1/agent/tasks", status_code=201)
 def create_agent_task_route(data: AgentTaskInput):
