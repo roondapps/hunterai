@@ -55,5 +55,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        env:
+          APP_DOMAIN: hunterai.example.test
+          HUNTERAI_API_TOKEN: ci-only-placeholder
+        run: docker compose config --quiet
       - name: Build Docker image
         run: docker build --pull -t hunterai:ci .
