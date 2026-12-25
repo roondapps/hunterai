@@ -6,6 +6,7 @@ from backup_restore import create_backup, restore_backup, verify_backup
 
 
 def make_database(path, value="hunterai"):
+    path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(path) as conn:
         conn.execute("CREATE TABLE sample (value TEXT NOT NULL)")
         conn.execute("INSERT INTO sample(value) VALUES (?)", (value,))
