@@ -18,7 +18,11 @@ from ai_service import analyze_program_with_provider, chat_with_provider, analyz
 from intelligence import analyze_program
 from database import initialize_database, get_connection
 from scope_policy import ScopePolicy
-from agent_lifecycle import (\n    AgentLifecycleError, create_agent_task, decide_approval,\n    list_agent_tasks, list_approvals, list_audit_logs,\n)\n
+from agent_lifecycle import (
+    AgentLifecycleError, create_agent_task, decide_approval,
+    list_agent_tasks, list_approvals, list_audit_logs,
+)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     initialize_database()
