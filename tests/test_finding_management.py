@@ -1,0 +1,91 @@
+import json
+import sqlite3
+
+import pytest
+
+import finding_management as fm
+
+
+@pytest.fixture
+def db(monkeypatch):
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript("""
+        CREATE TABLE programs (id INTEGER PRIMARY KEY, authorization_confirmed INTEGER NOT NULL);
+        CREATE TABLE findings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, program_id INTEGER NOT NULL,
+            scan_result_id INTEGER, title TEXT NOT NULL, severity TEXT,
+            cvss_score REAL DEFAULT 0.0, description TEXT,
+            verification_status TEXT DEFAULT 'unverified',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE evidence (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, finding_id INTEGER NOT NULL,
+            evidence_type TEXT, content TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, finding_id INTEGER NOT NULL,
+            report_content TEXT, status TEXT DEFAULT 'draft',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT DEFAULT 'system',
+            action TEXT NOT NULL, details TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        INSERT INTO programs (id, authorization_confirmed) VALUES (1, 1), (2, 0);
+    """)
+    monkeypatch.setattr(fm, "get_connection", lambda: conn)
+    yield conn
+    conn.close()
+
+
+def test_create_finding_requires_authorized_program(db):
+    item = fm.create_finding(1, "Reflected input", "Unverified signal")
+    assert item["verification_status"] == "unverified"
+    with pytest.raises(fm.FindingManagementError, match="authorization"):
+        fm.create_finding(2, "Blocked", "Not authorized")
+
+
+def test_invalid_severity_is_rejected(db):
+    with pytest.raises(fm.FindingManagementError, match="severity"):
+        fm.create_finding(1, "Title", "Description", "extreme")
+
+
+def test_verification_requires_explicit_human_action(db):
+    item = fm.create_finding(1, "Finding", "Details")
+    assert item["verification_status"] == "unverified"
+    updated = fm.update_verification(item["id"], "confirmed", "reviewer")
+    assert updated["verification_status"] == "confirmed"
+    audit = db.execute("SELECT action FROM audit_logs ORDER BY id DESC LIMIT 1").fetchone()
+    assert audit["action"] == "finding.verification_updated"
+
+
+def test_evidence_and_report_are_persisted(db):
+    item = fm.create_finding(1, "Finding", "Description")
+    evidence = fm.add_evidence(item["id"], "request", "GET /safe-test")
+    assert evidence["finding_id"] == item["id"]
+    report = fm.create_report(item["id"])
+    assert report["status"] == "draft"
+    assert "GET /safe-test" in report["content"]
+    assert db.execute("SELECT COUNT(*) FROM reports").fetchone()[0] == 1
+
+
+def test_missing_finding_is_rejected(db):
+    with pytest.raises(fm.FindingManagementError, match="not found"):
+        fm.add_evidence(999, "log", "test")
+
+
+def test_evidence_type_and_size_are_validated(db):
+    item = fm.create_finding(1, "Finding", "Description")
+    with pytest.raises(fm.FindingManagementError, match="evidence type"):
+        fm.add_evidence(item["id"], "shell", "data")
+    with pytest.raises(fm.FindingManagementError, match="too long"):
+        fm.add_evidence(item["id"], "log", "x" * 20001)
+
+
+def test_findings_can_be_filtered(db):
+    fm.create_finding(1, "One", "Details")
+    item = fm.create_finding(1, "Two", "Details")
+    fm.update_verification(item["id"], "needs_review")
+    assert len(fm.list_findings(1, "needs_review")) == 1
+    assert len(fm.list_evidence(item["id"])) == 0
