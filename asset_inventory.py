@@ -1,6 +1,7 @@
 """Scope-bound asset inventory; no active network requests are made here."""
 from __future__ import annotations
 
+import json
 from urllib.parse import urlsplit, urlunsplit
 
 from database import get_connection
@@ -69,8 +70,8 @@ def add_asset(
             raise AssetInventoryError("Program authorization is not confirmed")
         try:
             policy = ScopePolicy.from_lists(
-                __import__("json").loads(program["in_scope"]),
-                __import__("json").loads(program["out_scope"]),
+                json.loads(program["in_scope"]),
+                json.loads(program["out_scope"]),
             )
         except (TypeError, ValueError):
             raise AssetInventoryError("Program scope is invalid") from None
