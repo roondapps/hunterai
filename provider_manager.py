@@ -4,7 +4,9 @@ from urllib.parse import urlsplit
 
 from dotenv import load_dotenv, set_key
 
-ENV_PATH = Path(__file__).parent / ".env"
+ENV_PATH = Path(
+    os.getenv("HUNTERAI_ENV_PATH", str(Path(__file__).parent / ".env"))
+).expanduser()
 
 PROVIDERS = {
     "local": {
@@ -96,8 +98,14 @@ def save_provider_config(provider, api_key="", model="", base_url=""):
         "AI_MODEL": model if provider != "local" else "",
         "AI_BASE_URL": base_url if provider != "local" else "",
     }
+    ENV_PATH.parent.mkdir(parents=True, exist_ok=True)
     ENV_PATH.touch(exist_ok=True)
     for key, value in values.items():
         set_key(str(ENV_PATH), key, value, quote_mode="always")
+    try:
+        os.chmod(ENV_PATH, 0o600)
+    except OSError:
+        # On platforms without POSIX file permissions, retain normal operation.
+        pass
     refresh_config()
     return get_provider_status()
