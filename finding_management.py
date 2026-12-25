@@ -1,0 +1,186 @@
+"""Human-reviewed finding, evidence, and report lifecycle for HunterAI."""
+from __future__ import annotations
+
+import json
+from database import get_connection
+
+SEVERITIES = {"informational", "low", "medium", "high", "critical", "unverified"}
+VERIFICATION_STATUSES = {"unverified", "needs_review", "confirmed", "false_positive"}
+EVIDENCE_TYPES = {"screenshot", "request", "response", "log", "proof_of_concept", "other"}
+MAX_TEXT = 20000
+
+
+class FindingManagementError(ValueError):
+    """Raised when finding, evidence, or report data is invalid."""
+
+
+def _text(value: str, label: str, maximum: int = MAX_TEXT, required: bool = True) -> str:
+    if not isinstance(value, str):
+        raise FindingManagementError(f"{label} must be text")
+    value = value.strip()
+    if required and not value:
+        raise FindingManagementError(f"{label} is required")
+    if len(value) > maximum:
+        raise FindingManagementError(f"{label} is too long")
+    return value
+
+
+def _actor(value: str) -> str:
+    return _text(value or "local-operator", "Actor", 120)
+
+
+def _audit(conn, actor: str, action: str, details: dict) -> None:
+    conn.execute(
+        "INSERT INTO audit_logs (actor, action, details) VALUES (?, ?, ?)",
+        (actor, action, json.dumps(details, ensure_ascii=False, sort_keys=True)),
+    )
+
+
+def create_finding(
+    program_id: int, title: str, description: str,
+    severity: str = "unverified", actor: str = "local-operator",
+) -> dict:
+    title = _text(title, "Title", 200)
+    description = _text(description, "Description")
+    severity = (severity or "unverified").strip().lower()
+    if severity not in SEVERITIES:
+        raise FindingManagementError("Unsupported severity")
+    actor = _actor(actor)
+    with get_connection() as conn:
+        program = conn.execute(
+            "SELECT authorization_confirmed FROM programs WHERE id = ?", (program_id,)
+        ).fetchone()
+        if program is None:
+            raise FindingManagementError("Program not found")
+        if not program["authorization_confirmed"]:
+            raise FindingManagementError("Program authorization is not confirmed")
+        cursor = conn.execute(
+            """INSERT INTO findings
+               (program_id, title, severity, description, verification_status)
+               VALUES (?, ?, ?, ?, 'unverified')""",
+            (program_id, title, severity, description),
+        )
+        finding_id = cursor.lastrowid
+        _audit(conn, actor, "finding.created", {"finding_id": finding_id, "program_id": program_id})
+        row = conn.execute("SELECT * FROM findings WHERE id = ?", (finding_id,)).fetchone()
+        conn.commit()
+    return dict(row)
+
+
+def list_findings(program_id: int | None = None, status: str | None = None) -> list[dict]:
+    if status is not None and status not in VERIFICATION_STATUSES:
+        raise FindingManagementError("Invalid verification status")
+    query = "SELECT * FROM findings"
+    clauses, params = [], []
+    if program_id is not None:
+        clauses.append("program_id = ?")
+        params.append(program_id)
+    if status is not None:
+        clauses.append("verification_status = ?")
+        params.append(status)
+    if clauses:
+        query += " WHERE " + " AND ".join(clauses)
+    query += " ORDER BY id DESC"
+    with get_connection() as conn:
+        rows = conn.execute(query, params).fetchall()
+    return [dict(row) for row in rows]
+
+
+def update_verification(
+    finding_id: int, status: str, actor: str = "local-operator"
+) -> dict:
+    if status not in VERIFICATION_STATUSES:
+        raise FindingManagementError("Invalid verification status")
+    actor = _actor(actor)
+    with get_connection() as conn:
+        row = conn.execute("SELECT id, program_id FROM findings WHERE id = ?", (finding_id,)).fetchone()
+        if row is None:
+            raise FindingManagementError("Finding not found")
+        conn.execute(
+            "UPDATE findings SET verification_status = ? WHERE id = ?", (status, finding_id)
+        )
+        _audit(conn, actor, "finding.verification_updated", {
+            "finding_id": finding_id, "program_id": row["program_id"], "status": status
+        })
+        updated = conn.execute("SELECT * FROM findings WHERE id = ?", (finding_id,)).fetchone()
+        conn.commit()
+    return dict(updated)
+
+
+def add_evidence(
+    finding_id: int, evidence_type: str, content: str,
+    actor: str = "local-operator",
+) -> dict:
+    if evidence_type not in EVIDENCE_TYPES:
+        raise FindingManagementError("Unsupported evidence type")
+    content = _text(content, "Evidence content")
+    actor = _actor(actor)
+    with get_connection() as conn:
+        finding = conn.execute(
+            "SELECT id, program_id FROM findings WHERE id = ?", (finding_id,)
+        ).fetchone()
+        if finding is None:
+            raise FindingManagementError("Finding not found")
+        cursor = conn.execute(
+            "INSERT INTO evidence (finding_id, evidence_type, content) VALUES (?, ?, ?)",
+            (finding_id, evidence_type, content),
+        )
+        evidence_id = cursor.lastrowid
+        _audit(conn, actor, "evidence.added", {
+            "finding_id": finding_id, "evidence_id": evidence_id,
+            "program_id": finding["program_id"], "evidence_type": evidence_type
+        })
+        row = conn.execute("SELECT * FROM evidence WHERE id = ?", (evidence_id,)).fetchone()
+        conn.commit()
+    return dict(row)
+
+
+def list_evidence(finding_id: int) -> list[dict]:
+    with get_connection() as conn:
+        if conn.execute("SELECT id FROM findings WHERE id = ?", (finding_id,)).fetchone() is None:
+            raise FindingManagementError("Finding not found")
+        rows = conn.execute(
+            "SELECT * FROM evidence WHERE finding_id = ? ORDER BY id ASC", (finding_id,)
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def create_report(finding_id: int, actor: str = "local-operator") -> dict:
+    actor = _actor(actor)
+    with get_connection() as conn:
+        finding = conn.execute("SELECT * FROM findings WHERE id = ?", (finding_id,)).fetchone()
+        if finding is None:
+            raise FindingManagementError("Finding not found")
+        evidences = conn.execute(
+            "SELECT evidence_type, content FROM evidence WHERE finding_id = ? ORDER BY id ASC",
+            (finding_id,),
+        ).fetchall()
+        report = (
+            "# Security Finding Report\n\n"
+            f"## {finding['title']}\n\n"
+            f"- **Severity:** {finding['severity']}\n"
+            f"- **CVSS:** {finding['cvss_score']}\n"
+            f"- **Verification:** {finding['verification_status']}\n"
+            f"- **Finding ID:** {finding_id}\n\n"
+            "## Description\n\n"
+            f"{finding['description']}\n\n"
+            "## Evidence\n\n"
+        )
+        if evidences:
+            for item in evidences:
+                report += f"### {item['evidence_type']}\n\n~~~text\n{item['content']}\n~~~\n\n"
+        else:
+            report += "No evidence has been attached.\n\n"
+        report += (
+            "## Verification Notice\n\n"
+            "Scanner and AI output are signals only. Validate impact and reproduce safely "
+            "within written authorization before treating this finding as confirmed.\n"
+        )
+        cursor = conn.execute(
+            "INSERT INTO reports (finding_id, report_content, status) VALUES (?, ?, 'draft')",
+            (finding_id, report),
+        )
+        report_id = cursor.lastrowid
+        _audit(conn, actor, "report.created", {"finding_id": finding_id, "report_id": report_id})
+        conn.commit()
+    return {"report_id": report_id, "finding_id": finding_id, "status": "draft", "content": report}
