@@ -75,6 +75,15 @@ class APIAccessMiddleware(BaseHTTPMiddleware):
             headers = {"WWW-Authenticate": "Bearer"} if status_code == 401 else None
             return JSONResponse(status_code=status_code, content={"detail": message}, headers=headers)
 
+        if user_count == 0 and (
+            path in {"/api/v1/users", "/api/v1/auth/me", "/api/v1/auth/logout"}
+            or path.startswith("/api/v1/users/")
+        ):
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "Initialize the first administrator with bootstrap_admin.py before using account endpoints"},
+            )
+
         if user_count > 0 and path != "/api/v1/auth/login":
             user = resolve_session(bearer)
             if user is None:
