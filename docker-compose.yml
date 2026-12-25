@@ -1,0 +1,70 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: hunterai:local
+    restart: unless-stopped
+    init: true
+    environment:
+      HUNTERAI_API_TOKEN: ${HUNTERAI_API_TOKEN:?Set a strong HUNTERAI_API_TOKEN in the deployment environment}
+      HUNTERAI_DB_PATH: /data/hunterai.db
+      HUNTERAI_CORS_ORIGINS: ${HUNTERAI_CORS_ORIGINS:-}
+      HUNTERAI_ENABLE_DOCS: "false"
+      AI_PROVIDER: ${AI_PROVIDER:-local}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+    volumes:
+      - hunterai_data:/data
+    expose:
+      - "8000"
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      private:
+        ipv4_address: 172.30.0.3
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN to a public DNS name pointing to this server}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      private:
+        ipv4_address: 172.30.0.2
+
+volumes:
+  hunterai_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  private:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

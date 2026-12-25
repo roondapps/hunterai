@@ -48,3 +48,17 @@ jobs:
           g++ -std=c++17 -O2 -pthread tools/cpp_web_fuzzer.cpp -lcurl -o build/cpp_web_fuzzer
           g++ -std=c++17 -O2 -pthread tools/deep_recon.cpp -lcurl -o build/deep_recon
           g++ -std=c++17 -O2 -pthread tools/subdomain_enum.cpp -lcurl -o build/subdomain_enum
+
+  container-build:
+    name: Build production container
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        env:
+          APP_DOMAIN: hunterai.example.test
+          HUNTERAI_API_TOKEN: ci-only-placeholder
+        run: docker compose config --quiet
+      - name: Build Docker image
+        run: docker build --pull -t hunterai:ci .
