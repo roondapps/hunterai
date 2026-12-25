@@ -11,6 +11,9 @@ from auth_policy import permission_allowed, required_permission
     ("viewer", "POST", "/api/v1/agent/approvals/2/decision", False),
     ("admin", "GET", "/api/v1/audit-logs", True),
     ("analyst", "GET", "/api/v1/audit-logs", False),
+    ("analyst", "PUT", "/api/v1/findings/8/status", True),
+    ("analyst", "POST", "/api/v1/settings", False),
+    ("viewer", "POST", "/api/v1/ai/chat", False),
     ("viewer", "GET", "/api/v1/unknown-route", False),
     ("admin", "POST", "/api/v1/auth/login", True),
 ])
