@@ -66,10 +66,11 @@ The API now supports named users, login sessions, and route-level role checks.
 - Bootstrap the first administrator once, on the server, before exposing the API:
 
 ```bash
-export HUNTERAI_BOOTSTRAP_USERNAME=admin
-export HUNTERAI_BOOTSTRAP_PASSWORD='use-a-unique-password-of-at-least-12-characters'
+read -rp "Admin username: " HUNTERAI_BOOTSTRAP_USERNAME
+read -rsp "Admin password: " HUNTERAI_BOOTSTRAP_PASSWORD; echo
+export HUNTERAI_BOOTSTRAP_USERNAME HUNTERAI_BOOTSTRAP_PASSWORD
 python bootstrap_admin.py
-unset HUNTERAI_BOOTSTRAP_PASSWORD
+unset HUNTERAI_BOOTSTRAP_USERNAME HUNTERAI_BOOTSTRAP_PASSWORD
 ```
 
 The bootstrap command refuses to run after any account exists. Do not put the bootstrap password in source control, shell history, or a shared log. Keep the existing `HUNTERAI_API_TOKEN` configured for remote deployments and use HTTPS.
