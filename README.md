@@ -57,7 +57,7 @@ uvicorn main:app --host 127.0.0.1 --port 8000
 - Dashboard: http://127.0.0.1:8000/dashboard
 - API documentation: http://127.0.0.1:8000/docs
 
-Keep the service bound to localhost. Authentication and deployment hardening are not yet complete; do not expose this API publicly.
+Keep the service bound to localhost unless you have explicitly configured a strong API token and hardened the deployment. API routes under `/api/v1/` require `HUNTERAI_API_TOKEN` when configured. If no token is configured, remote clients are rejected (503); loopback-only access remains available for local development. When a token is configured, every API client—including localhost—must send it using `X-HunterAI-Token` or `Authorization: Bearer`. Keep the token secret and use HTTPS for any remote deployment. This is a single shared-token gate, not multi-user authentication or role-based access control; those remain future hardening work.
 
 ## Tests
 
@@ -76,4 +76,4 @@ Copy `.env.example` to `.env`. Never commit API keys, tokens, database files, or
 3. Approval-gated agent task lifecycle and audit trail (**implemented on the Phase 3 branch; CI validation pending**).
 4. Scope-bound asset inventory (**merged to main; CI passed**); manual and passive-import records are rechecked against authorized scope, with no active network probing in inventory APIs.
 5. Human-reviewed findings, evidence records, audit events, and persisted draft reports (**implemented on the Phase 5 branch; CI validation pending**).
-6. Authentication, authorization, deployment hardening, and release validation.
+6. Initial fail-closed API token gate and remote-access protection (**implemented on the Phase 6 branch; CI validation pending**); multi-user identity, role-based access control, rate limiting, and production deployment hardening remain outstanding.

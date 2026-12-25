@@ -10,7 +10,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field
+from api_security import authorize_api_request
 
 from provider_manager import list_providers, get_provider_status, save_provider_config
 from ai_engine import local_analyze
@@ -39,6 +42,30 @@ app = FastAPI(
     version="0.2.0",
     lifespan=lifespan
 )
+
+class APIAccessMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        path = request.url.path
+        if not path.startswith("/api/v1/") or request.method == "OPTIONS":
+            return await call_next(request)
+
+        configured_token = os.getenv("HUNTERAI_API_TOKEN", "")
+        supplied_token = request.headers.get("x-hunterai-token", "")
+        authorization = request.headers.get("authorization", "")
+        if not supplied_token and authorization.lower().startswith("bearer "):
+            supplied_token = authorization[7:].strip()
+
+        client_host = request.client.host if request.client else None
+        allowed, status_code, message = authorize_api_request(
+            configured_token, supplied_token, client_host
+        )
+        if not allowed:
+            headers = {"WWW-Authenticate": "Bearer"} if status_code == 401 else None
+            return JSONResponse(status_code=status_code, content={"detail": message}, headers=headers)
+        return await call_next(request)
+
+
+app.add_middleware(APIAccessMiddleware)
 
 # --- CORS MIDDLEWARE (Agar Next.js bisa akses API) ---
 app.add_middleware(
