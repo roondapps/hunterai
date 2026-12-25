@@ -19,6 +19,10 @@ from intelligence import analyze_program
 from database import initialize_database, get_connection
 from scope_policy import ScopePolicy
 from asset_inventory import AssetInventoryError, add_asset, list_assets, delete_asset
+from finding_management import (
+    FindingManagementError, create_finding, list_findings,
+    update_verification, add_evidence, list_evidence, create_report,
+)
 from agent_lifecycle import (
     AgentLifecycleError, create_agent_task, decide_approval,
     list_agent_tasks, list_approvals, list_audit_logs,
@@ -64,10 +68,6 @@ class StatusUpdate(BaseModel):
 class ChatInput(BaseModel):
     message: str
 
-class EvidenceInput(BaseModel):
-    evidence_type: str
-    content: str
-
 class ScanJobInput(BaseModel):
     program_id: int
     scan_type: str
@@ -80,6 +80,25 @@ class AgentTaskInput(BaseModel):
 
 class ApprovalDecisionInput(BaseModel):
     decision: str = Field(min_length=1, max_length=20)
+    actor: str = Field(default="local-operator", max_length=120)
+
+
+class FindingInput(BaseModel):
+    program_id: int = Field(gt=0)
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=1, max_length=20000)
+    severity: str = Field(default="unverified", max_length=30)
+    actor: str = Field(default="local-operator", max_length=120)
+
+
+class FindingVerificationInput(BaseModel):
+    status: str = Field(min_length=1, max_length=30)
+    actor: str = Field(default="local-operator", max_length=120)
+
+
+class EvidenceInput(BaseModel):
+    evidence_type: str = Field(min_length=1, max_length=30)
+    content: str = Field(min_length=1, max_length=20000)
     actor: str = Field(default="local-operator", max_length=120)
 
 

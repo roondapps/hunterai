@@ -74,6 +74,6 @@ Copy `.env.example` to `.env`. Never commit API keys, tokens, database files, or
 1. Core architecture, dependency management, scope-policy tests, and CI.
 2. Provider abstraction, model configuration, and safe AI orchestration (**implemented on the Phase 2 branch; CI validation pending**).
 3. Approval-gated agent task lifecycle and audit trail (**implemented on the Phase 3 branch; CI validation pending**).
-4. Scope-bound asset inventory (**implemented on the Phase 4 branch; CI validation pending**); manual and passive-import records are rechecked against authorized scope, with no active network probing in inventory APIs.
-5. Findings, evidence, reporting, and dashboard improvements.
+4. Scope-bound asset inventory (**merged to main; CI passed**); manual and passive-import records are rechecked against authorized scope, with no active network probing in inventory APIs.
+5. Human-reviewed findings, evidence records, audit events, and persisted draft reports (**implemented on the Phase 5 branch; CI validation pending**).
 6. Authentication, authorization, deployment hardening, and release validation.
