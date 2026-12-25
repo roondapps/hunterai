@@ -12,9 +12,9 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from provider_manager import list_providers, get_provider_status
+from provider_manager import list_providers, get_provider_status, save_provider_config
 from ai_engine import local_analyze
-from ai_provider import analyze_with_api, get_ai_client
+from ai_service import analyze_program_with_provider, chat_with_provider, analyze_finding_with_provider, AIServiceError
 from intelligence import analyze_program
 from database import initialize_database, get_connection
 from scope_policy import ScopePolicy
@@ -140,13 +140,15 @@ def ai_external_analyze(program_id: int):
     if not program.get("authorization_confirmed"):
         raise HTTPException(403, "Program authorization is not confirmed")
     try:
-        local_result = local_analyze(program)
-        result = analyze_with_api(program=program, local_result=local_result)
-        return {"status": "success", "program_id": program_id, "result": result, "human_verification_required": True}
-    except ValueError as exc:
+        result = analyze_program_with_provider(program)
+        return {
+            "status": "success",
+            "program_id": program_id,
+            "result": result,
+            "human_verification_required": True
+        }
+    except AIServiceError as exc:
         raise HTTPException(503, detail=str(exc))
-    except Exception:
-        raise HTTPException(502, detail="External AI provider request failed")
 
 @app.get("/api/v1/ai/providers")
 def ai_providers():
@@ -375,41 +377,29 @@ def get_findings(program_id: int):
 @app.post("/api/v1/findings/{finding_id}/analyze")
 def analyze_finding_with_ai(finding_id: int):
     with get_connection() as conn:
-        finding = conn.execute("SELECT * FROM findings WHERE id = ?", (finding_id,)).fetchone()
+        finding = conn.execute(
+            "SELECT * FROM findings WHERE id = ?", (finding_id,)
+        ).fetchone()
         if not finding:
             raise HTTPException(404, "Finding not found")
-        prompt = f"""
-        Anda adalah pakar keamanan siber. Analisis temuan kerentanan berikut:
-        - Judul: {finding['title']}
-        - Deskripsi: {finding['description']}
-        - Severity awal: {finding['severity']}
-        Berikan output HANYA dalam format JSON murni (tanpa markdown) dengan kunci:
-        1. "cvss_score" (float, misal 6.1)
-        2. "impact" (penjelasan dampak serangan)
-        3. "remediation" (cara memperbaikinya)
-        4. "is_false_positive" (boolean)
-        """
-        try:
-            client = get_ai_client()
-            response = client.chat.completions.create(
-                model=os.getenv("AI_MODEL", ""),
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.2
-            )
-            raw_content = response.choices[0].message.content.strip()
-            if raw_content.startswith("```json"): raw_content = raw_content[7:-3].strip()
-            elif raw_content.startswith("```"): raw_content = raw_content[3:-3].strip()
-            ai_result = json.loads(raw_content)
-            
-            new_desc = f"{finding['description']}\n\n[AI Impact]: {ai_result.get('impact', '-')}\n[AI Remediation]: {ai_result.get('remediation', '-')}"
-            conn.execute(
-                "UPDATE findings SET cvss_score = ?, description = ?, verification_status = 'analyzed_by_rondapps' WHERE id = ?",
-                (float(ai_result.get('cvss_score', 0.0)), new_desc, finding_id)
-            )
-            conn.commit()
-            return {"message": "Analisis AI selesai", "finding_id": finding_id, "ai_analysis": ai_result}
-        except Exception as e:
-            raise HTTPException(500, f"Gagal memanggil AI: {str(e)}")
+
+    try:
+        ai_result = analyze_finding_with_provider(dict(finding))
+        if ai_result.get("cvss_score") is not None:
+            with get_connection() as conn:
+                conn.execute(
+                    "UPDATE findings SET cvss_score = ? WHERE id = ?",
+                    (float(ai_result["cvss_score"]), finding_id)
+                )
+                conn.commit()
+        return {
+            "message": "Analisis selesai",
+            "finding_id": finding_id,
+            "ai_analysis": ai_result,
+            "human_verification_required": True
+        }
+    except AIServiceError as exc:
+        raise HTTPException(503, detail=str(exc))
 
 @app.get("/api/v1/findings/{finding_id}/report", response_class=PlainTextResponse)
 def generate_report(finding_id: int):
@@ -431,50 +421,48 @@ def generate_report(finding_id: int):
 
 @app.get("/api/v1/settings")
 def get_settings():
+    status = get_provider_status()
     api_key = os.getenv("AI_API_KEY", "")
-    masked_key = f"{api_key[:5]}...{api_key[-5:]}" if len(api_key) > 10 else ("***" if api_key else "")
+    masked_key = f"{api_key[:3]}...{api_key[-3:]}" if len(api_key) > 8 else ("***" if api_key else "")
     return {
-        "provider": os.getenv("AI_PROVIDER", "openai_compatible"),
+        "provider": status["provider"],
         "api_key": masked_key,
         "api_key_set": bool(api_key),
         "model": os.getenv("AI_MODEL", ""),
-        "base_url": os.getenv("AI_BASE_URL", "")
+        "base_url": os.getenv("AI_BASE_URL", ""),
+        "ready": status["ready"]
     }
 
-@app.post("/api/v1/settings")
-def update_settings(settings: dict):
-    new_api_key = settings.get('api_key', '')
-    if '...' in new_api_key or new_api_key == '':
-        current_key = os.getenv("AI_API_KEY", "")
-        if current_key:
-            new_api_key = current_key
 
-    with open(".env", "w") as f:
-        f.write(f"AI_PROVIDER={settings.get('provider', '')}\n")
-        f.write(f"AI_API_KEY={new_api_key}\n")
-        f.write(f"AI_MODEL={settings.get('model', '')}\n")
-        f.write(f"AI_BASE_URL={settings.get('base_url', '')}\n")
-    
-    from dotenv import load_dotenv
-    load_dotenv(override=True)
-    
-    return {"status": "success"}
+class AIProviderSettings(BaseModel):
+    provider: str = Field(default="local")
+    api_key: str = Field(default="", max_length=4096)
+    model: str = Field(default="", max_length=200)
+    base_url: str = Field(default="", max_length=500)
+
+
+@app.post("/api/v1/settings")
+def update_settings(settings: AIProviderSettings):
+    try:
+        status = save_provider_config(
+            provider=settings.provider,
+            api_key=settings.api_key,
+            model=settings.model,
+            base_url=settings.base_url
+        )
+        return {"status": "success", "provider_status": status}
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc))
+
 
 @app.post("/api/v1/ai/chat")
 def chat_with_ai(chat: ChatInput):
+    if not chat.message.strip():
+        raise HTTPException(422, detail="Pesan tidak boleh kosong")
     try:
-        client = get_ai_client()
-        response = client.chat.completions.create(
-            model=os.getenv("AI_MODEL", ""),
-            messages=[
-                {"role": "system", "content": "You are Rondapps, an expert cybersecurity and bug bounty assistant. Provide concise, actionable answers."},
-                {"role": "user", "content": chat.message}
-            ],
-            temperature=0.7
-        )
-        return {"reply": response.choices[0].message.content}
-    except Exception as e:
-        raise HTTPException(500, f"AI Error: {str(e)}")
+        return chat_with_provider(chat.message.strip())
+    except AIServiceError as exc:
+        raise HTTPException(503, detail=str(exc))
 
 @app.put("/api/v1/findings/{finding_id}/status")
 def update_finding_status(finding_id: int, data: StatusUpdate):
