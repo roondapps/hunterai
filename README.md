@@ -88,6 +88,63 @@ The bootstrap command refuses to run after any account exists. Do not put the bo
 Before the first user account exists, the previous shared-token/local-loopback access behavior remains available for initial setup. After the first account is created, all API routes except login require both the shared API gate and a valid user session.
 
 
+## Production deployment with Docker and automatic HTTPS
+
+This deployment template keeps the FastAPI app private on an internal Docker network and exposes only Caddy on ports 80/443. Caddy obtains and renews TLS certificates automatically when the domain DNS points to the server and those ports are reachable.
+
+1. Install Docker Engine and the Docker Compose plugin on a Linux server.
+2. Point a DNS A/AAAA record for your domain to the server. Allow inbound TCP 80 and 443 (and UDP 443 for HTTP/3 if desired).
+3. Create a deployment-only `.env` file beside `docker-compose.yml`. Do not commit it:
+
+```dotenv
+APP_DOMAIN=hunterai.example.com
+HUNTERAI_API_TOKEN=replace-with-a-long-random-secret
+HUNTERAI_CORS_ORIGINS=
+AI_PROVIDER=local
+AI_API_KEY=
+AI_MODEL=
+AI_BASE_URL=
+```
+
+Generate the API token securely on the server (for example, `openssl rand -hex 32`) and put the result in the private `.env` file. Restrict its permissions (for example, `chmod 600 .env`). If a separate frontend origin is used, set `HUNTERAI_CORS_ORIGINS` to its exact HTTPS origin(s), comma-separated; do not use a wildcard with credentials.
+
+4. Build and start the stack:
+
+```bash
+docker compose up -d --build
+docker compose ps
+docker compose logs --tail=100 caddy app
+```
+
+5. Create the first administrator inside the app container. Do this before giving users access:
+
+```bash
+docker compose exec -it app sh
+read -rp "Admin username: " HUNTERAI_BOOTSTRAP_USERNAME
+read -rsp "Admin password: " HUNTERAI_BOOTSTRAP_PASSWORD; echo
+export HUNTERAI_BOOTSTRAP_USERNAME HUNTERAI_BOOTSTRAP_PASSWORD
+python bootstrap_admin.py
+unset HUNTERAI_BOOTSTRAP_USERNAME HUNTERAI_BOOTSTRAP_PASSWORD
+exit
+```
+
+Open `https://APP_DOMAIN/dashboard` after replacing APP_DOMAIN with the configured domain. The app container is not published to the host; Caddy is the only public entry point. SQLite data is persisted in the `hunterai_data` Docker volume at `/data/hunterai.db`.
+
+### Operational safeguards
+
+- Do not expose port 8000 directly or bypass Caddy. The app trusts forwarded client headers only from the fixed Caddy address on its private Docker network.
+- Keep the API token and AI provider keys out of Git, images, issue comments, and logs. Use a host secret manager for higher-assurance deployments.
+- Back up the database volume regularly to encrypted storage outside the server, and test restoration before relying on the backup. Example consistent SQLite backup:
+
+```bash
+docker compose exec app python -c "import sqlite3; s=sqlite3.connect('/data/hunterai.db'); d=sqlite3.connect('/tmp/hunterai-backup.db'); s.backup(d); d.close(); s.close()"
+docker compose cp app:/tmp/hunterai-backup.db ./hunterai-backup.db
+```
+
+- Protect and remove the copied backup after transferring it to secure storage. Never commit it.
+- Apply OS and Docker security updates, monitor authentication failures and service logs, and review firewall rules.
+- This template is a deployment baseline, not a completed security certification. Perform a deployment-specific review, backup/restore drill, and incident-response plan before production use.
+
 ## Tests
 
 ```bash
@@ -106,6 +163,6 @@ Copy `.env.example` to `.env`. Never commit API keys, tokens, database files, or
 4. Scope-bound asset inventory (**merged; CI passed**).
 5. Human-reviewed findings, evidence records, audit events, and persisted draft reports (**merged; CI passed**).
 6. Initial fail-closed API token gate and remote-access protection (**merged; CI passed**).
-7. RBAC foundation, revocable sessions, login/logout, admin user management, and route-level permission checks (**implementation in review; CI required**).
-8. Authentication hardening: database-backed login throttling, middleware integration tests, configurable CORS, and disabled-by-default API docs (**in review; CI required**).
-9. Remaining production work: TLS/reverse-proxy configuration, secret rotation, backups, monitoring, and deployment-specific security review.
+7. RBAC foundation, revocable sessions, login/logout, admin user management, and route-level permission checks (**merged; CI passed**).
+8. Authentication hardening: database-backed login throttling, middleware integration tests, configurable CORS, and disabled-by-default API docs (**merged; CI passed**).
+9. Docker deployment baseline: non-root app container, private app network, Caddy HTTPS reverse proxy, persistent SQLite volume, and container build CI (**in review; CI required**). Remaining: secret-manager integration, automated off-host backups, monitoring/alerting, and deployment-specific security review.
