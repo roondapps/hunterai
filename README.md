@@ -135,14 +135,27 @@ The provider settings API writes its configuration to `/data/.env` in Docker dep
 
 - Do not expose port 8000 directly or bypass Caddy. The app trusts forwarded client headers only from the fixed Caddy address on its private Docker network.
 - Keep the API token and AI provider keys out of Git, images, issue comments, and logs. Use a host secret manager for higher-assurance deployments.
-- Back up the database volume regularly to encrypted storage outside the server, and test restoration before relying on the backup. Example consistent SQLite backup:
+- Create a consistent, integrity-checked SQLite backup with the maintenance profile. The backup service mounts application data read-only and stores dated files in the separate `hunterai_backups` Docker volume; it retains 14 days by default:
 
 ```bash
-docker compose exec app python -c "import sqlite3; s=sqlite3.connect('/data/hunterai.db'); d=sqlite3.connect('/tmp/hunterai-backup.db'); s.backup(d); d.close(); s.close()"
-docker compose cp app:/tmp/hunterai-backup.db ./hunterai-backup.db
+docker compose --profile maintenance run --rm backup
 ```
 
-- Protect and remove the copied backup after transferring it to secure storage. Never commit it.
+- Verify a specific backup before recovery:
+
+```bash
+docker compose --profile maintenance run --rm --entrypoint python restore backup_restore.py verify --source /backups/hunterai-YYYYMMDDTHHMMSSZ.sqlite3
+```
+
+- Restore only during a maintenance window. Stop the app first, then restore the selected verified backup. The `--force` flag is required to replace an existing database:
+
+```bash
+docker compose stop app
+docker compose --profile maintenance run --rm --entrypoint python restore backup_restore.py restore --source /backups/hunterai-YYYYMMDDTHHMMSSZ.sqlite3 --destination /data/hunterai.db --force
+docker compose start app
+```
+
+- Schedule the backup command daily using the host's scheduler (for example, cron). The named backup volume is still on the same server: copy backups regularly to a separate, access-controlled location and encrypt them in transit and at rest. Test restore procedures periodically. The backup may contain sensitive security evidence and account data; protect it like production data. Never commit database or backup files.
 - Apply OS and Docker security updates, monitor authentication failures and service logs, and review firewall rules.
 - This template is a deployment baseline, not a completed security certification. Perform a deployment-specific review, backup/restore drill, and incident-response plan before production use.
 
