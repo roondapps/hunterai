@@ -444,9 +444,15 @@ class AIProviderSettings(BaseModel):
 @app.post("/api/v1/settings")
 def update_settings(settings: AIProviderSettings):
     try:
+        get_provider_status()
+        submitted_key = settings.api_key.strip()
+        # The settings endpoint may receive the masked value returned by GET.
+        # Never persist that placeholder as the real credential.
+        if not submitted_key or "..." in submitted_key or submitted_key == "***":
+            submitted_key = os.getenv("AI_API_KEY", "")
         status = save_provider_config(
             provider=settings.provider,
-            api_key=settings.api_key,
+            api_key=submitted_key,
             model=settings.model,
             base_url=settings.base_url
         )
