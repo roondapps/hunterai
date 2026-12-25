@@ -1,7 +1,11 @@
 .venv/
 __pycache__/
-*.pyc
+*.py[cod]
 *.db
 *.backup
 *.sqlite3
 .env
+.pytest_cache/
+.coverage
+build/
+dist/

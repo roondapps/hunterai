@@ -17,6 +17,7 @@ from ai_engine import local_analyze
 from ai_provider import analyze_with_api, get_ai_client
 from intelligence import analyze_program
 from database import initialize_database, get_connection
+from scope_policy import ScopePolicy
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -156,163 +157,207 @@ def ai_provider_status():
     return get_provider_status()
 
 def perform_scan(program_id: int, scan_job_id: int):
-    import time
+    """Run research tasks only for explicitly authorized, in-scope assets."""
     import subprocess
     from bs4 import BeautifulSoup
     from urllib.parse import urljoin, urlparse
-    
-    def add_log(message: str):
-        with get_connection() as conn:
-            conn.execute("INSERT INTO scan_logs (scan_job_id, message) VALUES (?, ?)", (scan_job_id, message))
-            conn.commit()
 
-    def crawl_website(base_url, max_depth=1, max_pages=5):
+    def add_log(message: str):
+        with get_connection() as log_conn:
+            log_conn.execute(
+                "INSERT INTO scan_logs (scan_job_id, message) VALUES (?, ?)",
+                (scan_job_id, message)
+            )
+            log_conn.commit()
+
+    def crawl_website(base_url, policy, max_depth=1, max_pages=5):
         visited = set()
-        urls_to_visit = [(base_url, 0)]
-        while urls_to_visit and len(visited) < max_pages:
-            current_url, depth = urls_to_visit.pop(0)
-            if current_url in visited or depth > max_depth:
+        queue = [(base_url, 0)]
+        while queue and len(visited) < max_pages:
+            current_url, depth = queue.pop(0)
+            if current_url in visited or depth > max_depth or not policy.is_allowed_url(current_url):
                 continue
             visited.add(current_url)
             try:
-                res = requests.get(current_url, timeout=5, headers={'User-Agent': 'Mozilla/5.0'})
-                soup = BeautifulSoup(res.text, 'html.parser')
-                for a_tag in soup.find_all('a', href=True):
-                    link = urljoin(current_url, a_tag['href'])
-                    if urlparse(link).netloc == urlparse(base_url).netloc and link not in visited:
-                        urls_to_visit.append((link, depth + 1))
-            except Exception:
-                pass
+                response = requests.get(
+                    current_url, timeout=5,
+                    headers={"User-Agent": "HunterAI-Authorized-Research/1.0"},
+                    allow_redirects=False
+                )
+                if response.is_redirect:
+                    continue
+                soup = BeautifulSoup(response.text, "html.parser")
+                for anchor in soup.find_all("a", href=True):
+                    link = urljoin(current_url, anchor["href"])
+                    if (
+                        urlparse(link).netloc == urlparse(base_url).netloc
+                        and policy.is_allowed_url(link) and link not in visited
+                    ):
+                        queue.append((link, depth + 1))
+            except requests.RequestException as exc:
+                add_log(f"[-] Crawler tidak dapat mengambil {current_url}: {exc}")
         return list(visited)
 
-    with get_connection() as conn:
-        prog = conn.execute("SELECT * FROM programs WHERE id = ?", (program_id,)).fetchone()
-        if not prog: return
-        scopes = json.loads(prog['in_scope'])
-        
-        try:
-            client = get_ai_client()
-        except Exception:
-            add_log("[X] ERROR: API Key AI tidak valid.")
-            conn.execute("UPDATE scan_jobs SET status = 'failed' WHERE id = ?", (scan_job_id,))
-            conn.commit()
-            return
+    try:
+        with get_connection() as conn:
+            program = conn.execute(
+                "SELECT * FROM programs WHERE id = ?", (program_id,)
+            ).fetchone()
+            if not program:
+                add_log("[X] Program tidak ditemukan; pekerjaan dibatalkan.")
+                return
 
-        for scope in scopes:
-            base_url = scope.rstrip('/')
-            parsed_url = urlparse(base_url)
-            domain = parsed_url.hostname or parsed_url.netloc or base_url
-            
-            add_log(f"[*] Memulai Agent untuk target: {base_url}")
-            
-            # ==========================================
-            # FASE 1: C++ PORT SCANNER
-            # ==========================================
-            add_log(f"[*] Menjalankan C++ Port Scanner pada {domain}...")
-            try:
-                port_res = subprocess.run(["./tools/port_scanner", domain], capture_output=True, text=True, timeout=60)
-                open_ports = [p for p in port_res.stdout.strip().split('\n') if p]
-                if open_ports:
-                    add_log(f"[!] ⚡ Port Scanner (C++) menemukan port terbuka: {', '.join(open_ports)}")
-                else:
-                    add_log(f"[-] Port Scanner (C++) tidak menemukan port standar.")
-            except Exception as e:
-                add_log(f"[X] Gagal menjalankan C++ Port Scanner: {str(e)}")
-
-            # ==========================================
-            # FASE 2: C++ SUBDOMAIN ENUMERATOR
-            # ==========================================
-            add_log(f"[*] FASE 2: Subdomain Enumeration via crt.sh (Mencari ekosistem domain)...")
-            all_targets = [base_url]
-            try:
-                sub_res = subprocess.run(["./tools/subdomain_enum", domain], capture_output=True, text=True, timeout=60)
-                subdomains = list(set(sub_res.stdout.strip().split('\n')))
-                subdomains = [s for s in subdomains if s]
-                
-                if subdomains:
-                    add_log(f"[!] ⚡ Subdomain Enum menemukan {len(subdomains)} subdomain unik:")
-                    for sub in subdomains[:15]:
-                        add_log(f"  [+] https://{sub}")
-                    # Tambahkan subdomain ke target scan
-                    for sub in subdomains[:10]:
-                        all_targets.append(f"https://{sub}")
-                else:
-                    add_log(f"[-] Tidak ada subdomain yang ditemukan.")
-            except Exception as e:
-                add_log(f"[X] Gagal menjalankan Subdomain Enum: {str(e)}")
-
-            # ==========================================
-            # FASE 3: WEB CRAWLER (SEMUA TARGET)
-            # ==========================================
-            add_log(f"[*] FASE 3: Web Crawler pada {len(all_targets)} target (domain utama + subdomain)...")
-            all_visited_urls = []
-            for target in all_targets:
-                urls = crawl_website(target)
-                all_visited_urls.extend(urls)
-            add_log(f"[+] Crawler selesai. Total {len(all_visited_urls)} URL dipetakan dari seluruh ekosistem.")
-
-            # ==========================================
-            # FASE 4: C++ DEEP RECON (DOMAIN UTAMA)
-            # ==========================================
-            add_log(f"[*] FASE 4: Menjalankan C++ Deep Recon (Mencari file backup & folder tersembunyi)...")
-            discovered_paths = []
-            try:
-                recon_res = subprocess.run(
-                    ["./tools/deep_recon", base_url, "tools/deep_wordlist.txt"],
-                    capture_output=True, text=True, timeout=300
+            raw_in_scope = json.loads(program["in_scope"])
+            raw_out_scope = json.loads(program["out_scope"])
+            policy = ScopePolicy.from_lists(raw_in_scope, raw_out_scope)
+            exact_scope_urls = [
+                item if "://" in item else f"https://{item}"
+                for item in raw_in_scope
+                if isinstance(item, str) and not item.strip().startswith("*.")
+            ]
+            wildcard_roots = [
+                f"https://{item.strip()[2:]}"
+                for item in raw_in_scope
+                if isinstance(item, str) and item.strip().startswith("*.")
+            ]
+            exact_targets = policy.filter_urls(exact_scope_urls)
+            scan_seeds = exact_targets + [
+                root for root in wildcard_roots if root not in exact_targets
+            ]
+            if not scan_seeds:
+                add_log("[X] Tidak ada target valid dalam scope. Fail-closed.")
+                conn.execute(
+                    "UPDATE scan_jobs SET status = 'failed', completed_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (scan_job_id,)
                 )
-                for line in recon_res.stdout.strip().split('\n'):
-                    if "[FOUND]" in line:
-                        add_log(f"[+] 🔍 {line}")
-                        parts = line.split(" ")
-                        if len(parts) >= 4:
-                            discovered_paths.append(parts[3])
-                    elif "[*]" in line:
-                        add_log(line)
-                
-                if discovered_paths:
-                    add_log(f"[!] ⚡ Deep Recon menemukan {len(discovered_paths)} path tersembunyi!")
-            except Exception as e:
-                add_log(f"[X] Gagal menjalankan Deep Recon: {str(e)}")
+                conn.commit()
+                return
 
-            # ==========================================
-            # FASE 5: C++ WEB FUZZER (SEMUA TARGET + PATH TEMUAN)
-            # ==========================================
-            add_log("[*] FASE 5: C++ Web Fuzzer (Menembak semua vektor di seluruh ekosistem)...")
-            
-            urls_to_fuzz = list(set([base_url] + discovered_paths + all_visited_urls[:5]))
-            add_log(f"[*] Total {len(urls_to_fuzz)} URL akan ditembak dengan 14 vektor...")
-            
-            try:
-                for target_url in urls_to_fuzz:
-                    add_log(f"[*] Menembak: {target_url}")
-                    fuzz_res = subprocess.run(
-                        ["./tools/cpp_web_fuzzer", target_url],
-                        capture_output=True, text=True, timeout=120
+            for base_url in scan_seeds:
+                is_wildcard_root = base_url in wildcard_roots
+                domain = urlparse(base_url).hostname
+                if not domain:
+                    add_log(f"[-] Scope tidak valid dan dilewati: {base_url}")
+                    continue
+                add_log(f"[*] Memproses scope: {base_url}")
+
+                if not is_wildcard_root:
+                    add_log(f"[*] Port assessment dimulai untuk {domain}.")
+                    try:
+                        result = subprocess.run(
+                            ["./tools/port_scanner", domain],
+                            capture_output=True, text=True, timeout=60, check=False
+                        )
+                        ports = [value for value in result.stdout.splitlines() if value.strip()]
+                        add_log(
+                            f"[+] Port assessment selesai: {', '.join(ports)}"
+                            if ports else "[-] Tidak ada port standar yang terdeteksi."
+                        )
+                    except (OSError, subprocess.SubprocessError) as exc:
+                        add_log(f"[X] Port assessment gagal: {exc}")
+
+                add_log(f"[*] Passive subdomain discovery untuk {domain}.")
+                allowed_targets = [] if is_wildcard_root else [base_url]
+                try:
+                    result = subprocess.run(
+                        ["./tools/subdomain_enum", domain],
+                        capture_output=True, text=True, timeout=60, check=False
                     )
-                    
-                    for line in fuzz_res.stdout.strip().split('\n'):
-                        if "[VULN]" in line:
-                            add_log(f"[!] 🚨 {line}")
-                            parts = line.split(" | ")
-                            vuln_type = parts[0].replace("[VULN] ", "")
-                            param = parts[1].replace("Param: ", "")
-                            full_url = parts[2].replace("URL: ", "")
-                            desc = parts[3] if len(parts) > 3 else "Vulnerable"
-                            
-                            conn.execute(
-                                """INSERT INTO findings (program_id, title, severity, description, verification_status) 
-                                   VALUES (?, ?, ?, ?, 'unverified')""",
-                                (program_id, f"C++ Found: {vuln_type} at {param}", "High" if vuln_type == "XSS" else "Critical", f"{desc}. URL: {full_url}")
+                    subdomains = sorted({
+                        line.strip() for line in result.stdout.splitlines()
+                        if line.strip()
+                    })
+                    for subdomain in subdomains:
+                        candidate = f"https://{subdomain}"
+                        if policy.is_allowed_url(candidate):
+                            allowed_targets.append(candidate)
+                        else:
+                            add_log(f"[-] Subdomain dilewati (tidak ada di scope): {subdomain}")
+                except (OSError, subprocess.SubprocessError) as exc:
+                    add_log(f"[X] Passive subdomain discovery gagal: {exc}")
+
+                allowed_targets = policy.filter_urls(allowed_targets)
+                add_log(f"[+] {len(allowed_targets)} target lolos pemeriksaan scope.")
+                visited_urls = []
+                for target in allowed_targets:
+                    visited_urls.extend(crawl_website(target, policy))
+
+                discovered_paths = []
+                if not is_wildcard_root:
+                    add_log(f"[*] Path discovery untuk {base_url}.")
+                    try:
+                        result = subprocess.run(
+                            ["./tools/deep_recon", base_url, "tools/deep_wordlist.txt"],
+                            capture_output=True, text=True, timeout=300, check=False
+                        )
+                        for line in result.stdout.splitlines():
+                            if "[FOUND]" in line:
+                                parts = line.split()
+                                if len(parts) >= 4 and policy.is_allowed_url(parts[3]):
+                                    discovered_paths.append(parts[3])
+                                elif len(parts) >= 4:
+                                    add_log("[-] Path discovery dilewati karena di luar scope.")
+                            elif line.startswith("[*]"):
+                                add_log(line)
+                    except (OSError, subprocess.SubprocessError) as exc:
+                        add_log(f"[X] Path discovery gagal: {exc}")
+
+                targets_to_assess = policy.filter_urls(
+                    [base_url] + discovered_paths + visited_urls[:5]
+                )
+                for target_url in targets_to_assess:
+                    add_log(f"[*] Assessment terotorisasi: {target_url}")
+                    try:
+                        result = subprocess.run(
+                            ["./tools/cpp_web_fuzzer", target_url],
+                            capture_output=True, text=True, timeout=120, check=False
+                        )
+                    except (OSError, subprocess.SubprocessError) as exc:
+                        add_log(f"[X] Assessment gagal untuk {target_url}: {exc}")
+                        continue
+
+                    for line in result.stdout.splitlines():
+                        if "[VULN]" not in line:
+                            continue
+                        parts = line.split(" | ")
+                        if len(parts) < 3:
+                            add_log("[-] Output scanner tidak lengkap; perlu verifikasi manual.")
+                            continue
+                        finding_type = parts[0].replace("[VULN] ", "").strip()
+                        parameter = parts[1].replace("Param: ", "").strip()
+                        evidence_url = parts[2].replace("URL: ", "").strip()
+                        if not policy.is_allowed_url(evidence_url):
+                            add_log("[-] Finding dilewati karena URL evidence di luar scope.")
+                            continue
+                        description = parts[3] if len(parts) > 3 else "Unverified scanner signal"
+                        conn.execute(
+                            """INSERT INTO findings
+                               (program_id, title, severity, description, verification_status)
+                               VALUES (?, ?, ?, ?, 'unverified')""",
+                            (
+                                program_id,
+                                f"Scanner signal: {finding_type} at {parameter}",
+                                "Unverified",
+                                f"{description}. URL: {evidence_url}. Human verification required."
                             )
-                            conn.commit()
-                            
-            except Exception as e:
-                add_log(f"[X] Gagal menjalankan C++ Web Fuzzer: {str(e)}")
-                
-        add_log("[*] Pemindaian selesai. Semua ekosistem telah digali.")
-        conn.execute("UPDATE scan_jobs SET status = 'completed', completed_at = CURRENT_TIMESTAMP WHERE id = ?", (scan_job_id,))
-        conn.commit()
+                        )
+                        conn.commit()
+                        add_log(f"[!] Sinyal {finding_type} disimpan sebagai belum terverifikasi.")
+
+            conn.execute(
+                "UPDATE scan_jobs SET status = 'completed', completed_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (scan_job_id,)
+            )
+            conn.commit()
+    except Exception as exc:
+        add_log(f"[X] Scan job gagal: {exc}")
+        with get_connection() as fail_conn:
+            fail_conn.execute(
+                "UPDATE scan_jobs SET status = 'failed', completed_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (scan_job_id,)
+            )
+            fail_conn.commit()
+
 # --- ROUTES: FINDINGS & REPORTS ---
 # Endpoint untuk Next.js Dashboard
 @app.get("/api/v1/findings")
@@ -558,70 +603,27 @@ import subprocess
 
 @app.get("/api/v1/tools/fast-scan")
 def run_fast_scan(target_ip: str):
-    try:
-        # Memanggil binary C++ dari Python
-        result = subprocess.run(
-            ["./tools/fast_scanner", target_ip], 
-            capture_output=True, 
-            text=True, 
-            timeout=30
-        )
-        
-        open_ports = result.stdout.strip().split('\n')
-        open_ports = [p for p in open_ports if p] # Bersihkan output kosong
-        
-        return {
-            "target": target_ip,
-            "open_ports": open_ports,
-            "total_open": len(open_ports)
-        }
-    except subprocess.TimeoutExpired:
-        raise HTTPException(408, "Scan timeout")
-    except Exception as e:
-        raise HTTPException(500, f"Error C++ execution: {str(e)}")
+    raise HTTPException(
+        403,
+        "Standalone scanning is disabled. Create an authorized program and use the scoped scan workflow."
+    )
+
 
 @app.get("/api/v1/tools/fast-fuzz")
 def run_cpp_fuzzer(target_url: str):
-    try:
-        # Menjalankan binary C++
-        result = subprocess.run(
-            ["./tools/fast_fuzzer", target_url, "tools/wordlist.txt"], 
-            capture_output=True, 
-            text=True, 
-            timeout=30
-        )
-        return {
-            "target": target_url,
-            "results": result.stdout
-        }
-    except subprocess.TimeoutExpired:
-        raise HTTPException(408, "Waktu fuzzing habis (Timeout)")
-    except Exception as e:
-        raise HTTPException(500, f"Gagal menjalankan C++: {str(e)}")
+    raise HTTPException(
+        403,
+        "Standalone fuzzing is disabled. Use the authorized, scope-validated scan workflow."
+    )
+
 
 @app.get("/api/v1/tools/port-scan")
 def run_port_scanner(target_ip: str):
-    try:
-        # Menjalankan binary C++
-        result = subprocess.run(
-            ["./tools/port_scanner", target_ip], 
-            capture_output=True, 
-            text=True, 
-            timeout=60 # Port scan 1000 port butuh waktu maksimal 60 detik
-        )
-        
-        open_ports = result.stdout.strip().split('\n')
-        open_ports = [int(p) for p in open_ports if p]
-        
-        return {
-            "target": target_ip,
-            "open_ports": open_ports,
-            "total_open": len(open_ports)
-        }
-    except subprocess.TimeoutExpired:
-        raise HTTPException(408, "Scan port timeout")
-    except Exception as e:
-        raise HTTPException(500, f"Error C++ Port Scanner: {str(e)}")
+    raise HTTPException(
+        403,
+        "Standalone scanning is disabled. Use the authorized, scope-validated scan workflow."
+    )
+
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
