@@ -27,7 +27,7 @@ def main() -> int:
     except RBACError as exc:
         print(f"Bootstrap failed: {exc}", file=sys.stderr)
         return 4
-    print(f"Created initial administrator: {user["username"]} (id={user["id"]})")
+    print("Created initial administrator: {} (id={})".format(user["username"], user["id"]))
     return 0
 
 
