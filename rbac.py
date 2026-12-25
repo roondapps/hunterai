@@ -92,7 +92,7 @@ def set_user_active(user_id: int, active: bool, actor: str = "system") -> bool:
     if not isinstance(active, bool):
         raise RBACError("Active state must be boolean")
     with get_connection() as conn:
-        cursor = conn.execute("UPDATE users SET is_active = ? WHERE id = ?", (int(active), user_id))
+        cursor = conn.execute("UPDATE users SET is_active = ? WHERE id = ? AND is_active != ?", (int(active), user_id, int(active)))
         if cursor.rowcount:
             conn.execute(
                 "INSERT INTO audit_logs (actor, action, details) VALUES (?, ?, ?)",
