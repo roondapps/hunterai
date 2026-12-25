@@ -17,8 +17,10 @@ HunterAI is being evolved in phases while retaining its existing FastAPI backend
 
 - FastAPI backend and browser dashboard.
 - SQLite storage for programs, scan jobs, findings, evidence, reports, and audit data.
-- Rule-based local program analysis and a local chat fallback that clearly identifies itself as non-generative.\n- Unified AI service for program analysis, chat, and finding review.\n- Optional OpenAI/OpenAI-compatible providers with configuration validation and masked secrets.\n- AI finding output validation; local mode never invents CVSS scores or false-positive conclusions.
-- Optional OpenAI-compatible AI analysis.
+- Rule-based local program analysis and a local chat fallback that clearly identifies itself as non-generative.
+- Unified AI service for program analysis, chat, and finding review.
+- Optional OpenAI/OpenAI-compatible providers with configuration validation and masked secrets.
+- AI finding output validation; local mode never invents CVSS scores or false-positive conclusions.
 - Existing C++ research utilities and an isolated XSS teaching lab.
 - Initial fail-closed scope policy and unit tests.
 - GitHub Actions checks for Python tests and C++ compilation.
