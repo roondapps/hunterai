@@ -1,6 +1,7 @@
-
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
+
 from dotenv import load_dotenv, set_key
 
 ENV_PATH = Path(__file__).parent / ".env"
@@ -9,7 +10,7 @@ PROVIDERS = {
     "local": {
         "name": "HunterAI Local",
         "type": "local",
-        "description": "Local rules and analysis engine"
+        "description": "Rule-based local analysis; no generative model or API key required"
     },
     "openai": {
         "name": "OpenAI",
@@ -29,85 +30,74 @@ def refresh_config():
 
 
 def list_providers():
-    return [
-        {"id": provider_id, **details}
-        for provider_id, details in PROVIDERS.items()
-    ]
+    return [{"id": key, **value} for key, value in PROVIDERS.items()]
+
+
+def _valid_base_url(value: str) -> bool:
+    try:
+        parsed = urlsplit(value.strip())
+        return (
+            parsed.scheme in {"https", "http"}
+            and bool(parsed.hostname)
+            and not parsed.username
+            and not parsed.password
+        )
+    except ValueError:
+        return False
 
 
 def get_provider_status():
     refresh_config()
-
-    provider = os.getenv("AI_PROVIDER", "local").strip()
+    provider = os.getenv("AI_PROVIDER", "local").strip().lower()
     api_key = os.getenv("AI_API_KEY", "").strip()
     model = os.getenv("AI_MODEL", "").strip()
     base_url = os.getenv("AI_BASE_URL", "").strip()
-
     supported = provider in PROVIDERS
-
-    if provider == "local":
-        ready = True
-    else:
-        ready = bool(
-            supported
-            and api_key
-            and model
-            and (
-                provider == "openai"
-                or base_url
-            )
+    ready = supported and (
+        provider == "local"
+        or (
+            bool(api_key and model)
+            and (provider == "openai" or _valid_base_url(base_url))
         )
-
+    )
     return {
         "provider": provider,
-        "provider_name": (
-            PROVIDERS[provider]["name"]
-            if supported else "Unknown"
-        ),
+        "provider_name": PROVIDERS[provider]["name"] if supported else "Unknown",
         "supported": supported,
         "api_key_configured": bool(api_key),
         "model_configured": bool(model),
         "base_url_configured": bool(base_url),
         "ready": ready,
-        "secret_exposed": False
+        "secret_exposed": False,
     }
 
 
-def save_provider_config(
-    provider,
-    api_key="",
-    model="",
-    base_url=""
-):
+def save_provider_config(provider, api_key="", model="", base_url=""):
+    provider = provider.strip().lower()
+    api_key = api_key.strip()
+    model = model.strip()
+    base_url = base_url.strip()
+
     if provider not in PROVIDERS:
         raise ValueError("Provider tidak dikenal")
-
     if provider != "local":
-        if not api_key.strip():
+        if not api_key:
             raise ValueError("API Key wajib diisi")
-
-        if not model.strip():
+        if not model:
             raise ValueError("Model wajib diisi")
-
-        if provider == "openai_compatible" and not base_url.strip():
-            raise ValueError("Base URL wajib diisi")
+        if provider == "openai_compatible" and not _valid_base_url(base_url):
+            raise ValueError("Base URL harus berupa URL HTTP/HTTPS yang valid")
+        if provider == "openai" and base_url and not _valid_base_url(base_url):
+            raise ValueError("Base URL harus berupa URL HTTP/HTTPS yang valid")
 
     values = {
         "AI_PROVIDER": provider,
-        "AI_API_KEY": api_key.strip(),
-        "AI_MODEL": model.strip(),
-        "AI_BASE_URL": base_url.strip()
+        "AI_API_KEY": api_key if provider != "local" else "",
+        "AI_MODEL": model if provider != "local" else "",
+        "AI_BASE_URL": base_url if provider != "local" else "",
     }
-
+    ENV_PATH.touch(exist_ok=True)
     for key, value in values.items():
-        set_key(
-            str(ENV_PATH),
-            key,
-            value,
-            quote_mode="always"
-        )
-
+        set_key(str(ENV_PATH), key, value, quote_mode="always")
     refresh_config()
-
     return get_provider_status()
-

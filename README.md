@@ -7,7 +7,7 @@ Enterprise-oriented cybersecurity research assistant for **authorized** bug boun
 HunterAI is being evolved in phases while retaining its existing FastAPI backend, SQLite data, browser dashboard, AI provider integration, and C++ research utilities.
 
 - **Core:** API, configuration, database, and automated tests.
-- **Intelligence:** local rule engine and optional external model providers.
+- **Intelligence:** unified provider orchestration, local rule fallback, optional OpenAI/OpenAI-compatible models, safe errors, and validated AI finding output.
 - **Agent orchestration:** task planning, approval gates, and auditable execution (roadmap).
 - **Research:** scope-bound asset discovery and security assessment.
 - **Operations:** findings, evidence, reports, and dashboard.
@@ -17,8 +17,10 @@ HunterAI is being evolved in phases while retaining its existing FastAPI backend
 
 - FastAPI backend and browser dashboard.
 - SQLite storage for programs, scan jobs, findings, evidence, reports, and audit data.
-- Rule-based local program analysis.
-- Optional OpenAI-compatible AI analysis.
+- Rule-based local program analysis and a local chat fallback that clearly identifies itself as non-generative.
+- Unified AI service for program analysis, chat, and finding review.
+- Optional OpenAI/OpenAI-compatible providers with configuration validation and masked secrets.
+- AI finding output validation; local mode never invents CVSS scores or false-positive conclusions.
 - Existing C++ research utilities and an isolated XSS teaching lab.
 - Initial fail-closed scope policy and unit tests.
 - GitHub Actions checks for Python tests and C++ compilation.
@@ -70,7 +72,7 @@ Copy `.env.example` to `.env`. Never commit API keys, tokens, database files, or
 ## Roadmap
 
 1. Core architecture, dependency management, scope-policy tests, and CI.
-2. Provider abstraction, model configuration, and safe AI orchestration.
+2. Provider abstraction, model configuration, and safe AI orchestration (**implemented on the Phase 2 branch; CI validation pending**).
 3. Agent task lifecycle, approval gates, and auditability.
 4. Scope-bound asset inventory and passive/low-impact research.
 5. Findings, evidence, reporting, and dashboard improvements.
