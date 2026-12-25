@@ -26,6 +26,23 @@ def initialize_database():
         """)
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS assets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                program_id INTEGER NOT NULL,
+                asset_url TEXT NOT NULL,
+                hostname TEXT NOT NULL,
+                asset_type TEXT NOT NULL DEFAULT 'host',
+                discovery_source TEXT NOT NULL DEFAULT 'manual',
+                verification_status TEXT NOT NULL DEFAULT 'unverified',
+                notes TEXT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(program_id, asset_url),
+                FOREIGN KEY(program_id) REFERENCES programs(id) ON DELETE CASCADE
+            )
+        """)
+
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS http_traffic (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 scan_job_id INTEGER NOT NULL,
