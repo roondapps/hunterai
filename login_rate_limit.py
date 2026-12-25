@@ -43,6 +43,8 @@ def record_login_failure(username: str, client_host: str | None, now: int | None
     key = _key(username, client_host)
     with get_connection() as conn:
         _ensure_table(conn)
+        conn.commit()
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT window_started_at, attempts FROM login_attempts WHERE attempt_key = ?",
             (key,),
