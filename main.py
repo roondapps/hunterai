@@ -18,6 +18,10 @@ from ai_service import analyze_program_with_provider, chat_with_provider, analyz
 from intelligence import analyze_program
 from database import initialize_database, get_connection
 from scope_policy import ScopePolicy
+from agent_lifecycle import (
+    AgentLifecycleError, create_agent_task, decide_approval,
+    list_agent_tasks, list_approvals, list_audit_logs,
+)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -66,6 +70,56 @@ class EvidenceInput(BaseModel):
 class ScanJobInput(BaseModel):
     program_id: int
     scan_type: str
+
+class AgentTaskInput(BaseModel):
+    program_id: int = Field(gt=0)
+    task_type: str = Field(min_length=1, max_length=80)
+    actor: str = Field(default="local-operator", max_length=120)
+
+
+class ApprovalDecisionInput(BaseModel):
+    decision: str = Field(min_length=1, max_length=20)
+    actor: str = Field(default="local-operator", max_length=120)
+
+
+@app.post("/api/v1/agent/tasks", status_code=201)
+def create_agent_task_route(data: AgentTaskInput):
+    try:
+        return create_agent_task(data.program_id, data.task_type, data.actor)
+    except AgentLifecycleError as exc:
+        message = str(exc)
+        status_code = 404 if message == "Program not found" else 403 if "authorization" in message.lower() or "scope" in message.lower() else 422
+        raise HTTPException(status_code, detail=message)
+
+
+@app.get("/api/v1/agent/tasks")
+def get_agent_tasks(program_id: int | None = None):
+    return {"total": len(list_agent_tasks(program_id)), "tasks": list_agent_tasks(program_id)}
+
+
+@app.get("/api/v1/agent/approvals")
+def get_agent_approvals(status: str | None = None):
+    try:
+        items = list_approvals(status)
+        return {"total": len(items), "approvals": items}
+    except AgentLifecycleError as exc:
+        raise HTTPException(422, detail=str(exc))
+
+
+@app.post("/api/v1/agent/approvals/{approval_id}/decision")
+def decide_agent_approval(approval_id: int, data: ApprovalDecisionInput):
+    try:
+        return decide_approval(approval_id, data.decision, data.actor)
+    except AgentLifecycleError as exc:
+        message = str(exc)
+        status_code = 404 if message == "Approval not found" else 409 if "already" in message.lower() else 422
+        raise HTTPException(status_code, detail=message)
+
+
+@app.get("/api/v1/audit-logs")
+def get_audit_logs(limit: int = 100):
+    return {"total": len(list_audit_logs(limit)), "logs": list_audit_logs(limit)}
+
 
 # --- ROUTES: BASIC & PROGRAMS ---
 @app.get("/")
