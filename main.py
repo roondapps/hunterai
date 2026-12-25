@@ -19,6 +19,7 @@ from api_security import authorize_api_request
 from auth_sessions import create_session, resolve_session, revoke_session
 from auth_policy import permission_allowed
 from rbac import RBACError, authenticate_user, create_user, set_user_active
+from login_rate_limit import is_login_blocked, record_login_failure, clear_login_failures
 
 # Load the shared API token before middleware evaluates the first request.
 load_dotenv(Path(__file__).parent / ".env", override=True)
@@ -44,11 +45,17 @@ async def lifespan(app: FastAPI):
     initialize_database()
     yield
 
+cors_origins = [origin.strip() for origin in os.getenv("HUNTERAI_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001").split(",") if origin.strip()]
+enable_docs = os.getenv("HUNTERAI_ENABLE_DOCS", "false").strip().lower() in {"1", "true", "yes"}
+
 app = FastAPI(
     title="Rondapps",
     description="Hybrid AI Bug Bounty Assistant",
     version="0.2.0",
-    lifespan=lifespan
+    lifespan=lifespan,
+    docs_url="/docs" if enable_docs else None,
+    redoc_url="/redoc" if enable_docs else None,
+    openapi_url="/openapi.json" if enable_docs else None,
 )
 
 class APIAccessMiddleware(BaseHTTPMiddleware):
@@ -98,11 +105,7 @@ app.add_middleware(APIAccessMiddleware)
 # --- CORS MIDDLEWARE (Agar Next.js bisa akses API) ---
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-    "http://localhost:3000", "http://127.0.0.1:3000",
-    "http://localhost:3001", "http://127.0.0.1:3001",
-    "http://192.168.43.39:3001"
-],
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -170,10 +173,15 @@ class EvidenceInput(BaseModel):
 
 
 @app.post("/api/v1/auth/login")
-def login(data: LoginInput):
+def login(data: LoginInput, request: Request):
+    client_host = request.client.host if request.client else None
+    if is_login_blocked(data.username, client_host):
+        raise HTTPException(429, detail="Too many login attempts. Try again later.", headers={"Retry-After": "900"})
     user = authenticate_user(data.username, data.password)
     if user is None:
+        record_login_failure(data.username, client_host)
         raise HTTPException(401, detail="Invalid username or password")
+    clear_login_failures(data.username, client_host)
     try:
         session = create_session(user["id"])
     except Exception:
