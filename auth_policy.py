@@ -1,4 +1,4 @@
-"""Fail-closed route-to-permission mapping for authenticated API sessions."""
+"""Fail-closed route-to-permission mapping for authenticated HunterAI sessions."""
 from __future__ import annotations
 
 import re
@@ -9,72 +9,86 @@ from rbac import has_permission
 def required_permission(method: str, path: str) -> str | None:
     method = method.upper()
 
-    # Authentication endpoints are handled explicitly by the middleware.
-    if path == "/api/v1/auth/login" and method == "POST":
+    public_session_routes = {
+        ("POST", "/api/v1/auth/login"),
+        ("POST", "/api/v1/auth/logout"),
+        ("GET", "/api/v1/auth/me"),
+    }
+    if (method, path) in public_session_routes:
         return None
 
-    if path == "/api/v1/auth/logout" and method == "POST":
-        return None
-    if path == "/api/v1/auth/me" and method == "GET":
-        return None
-
-    if path == "/api/v1/users" and method == "POST":
+    if (method, path) in {
+        ("GET", "/api/v1/users"),
+        ("POST", "/api/v1/users"),
+    }:
         return "users.manage"
-    if re.fullmatch(r"/api/v1/users/\d+/active", path) and method == "PATCH":
-        return "users.manage"
-    if path == "/api/v1/users" and method == "GET":
+    if method == "PATCH" and re.fullmatch(r"/api/v1/users/\d+/active", path):
         return "users.manage"
 
-    if path == "/api/v1/settings":
+    if path == "/api/v1/settings" and method in {"GET", "POST"}:
         return "users.manage"
+    if path == "/api/v1/audit-logs" and method == "GET":
+        return "audit.read"
 
-    if path == "/api/v1/audit-logs":
-        return "audit.read" if method == "GET" else "users.manage"
+    if path == "/api/v1/agent/tasks":
+        return {"GET": "approvals.read", "POST": "scans.run"}.get(method, "__deny__")
+    if path == "/api/v1/agent/approvals" and method == "GET":
+        return "approvals.read"
+    if re.fullmatch(r"/api/v1/agent/approvals/\d+/decision", path) and method == "POST":
+        return "approvals.decide"
 
-    if path.startswith("/api/v1/agent/approvals"):
-        if method == "GET":
-            return "approvals.read"
-        if method == "POST":
-            return "approvals.decide"
-    if path.startswith("/api/v1/agent/tasks"):
-        if method == "GET":
-            return "approvals.read"
-        if method == "POST":
-            return "scans.run"
-
-    if path == "/api/v1/assets" or re.fullmatch(r"/api/v1/assets/\d+", path):
-        return "assets.write" if method in {"POST", "DELETE", "PATCH"} else "assets.read"
-    if re.fullmatch(r"/api/v1/programs/\d+/assets", path):
+    if path == "/api/v1/assets" and method == "POST":
+        return "assets.write"
+    if re.fullmatch(r"/api/v1/assets/\d+", path) and method == "DELETE":
+        return "assets.write"
+    if re.fullmatch(r"/api/v1/programs/\d+/assets", path) and method == "GET":
         return "assets.read"
-    if path.startswith("/api/v1/programs"):
-        return "programs.write" if method in {"POST", "PUT", "PATCH", "DELETE"} else "programs.read"
 
-    if path.startswith("/api/v1/findings"):
-        if method in {"POST", "PUT", "PATCH", "DELETE"}:
-            return "findings.write"
+    if path == "/api/v1/programs":
+        return {"GET": "programs.read", "POST": "programs.write"}.get(method, "__deny__")
+    if re.fullmatch(r"/api/v1/programs/\d+", path) and method == "GET":
+        return "programs.read"
+    if re.fullmatch(r"/api/v1/programs/\d+/(intelligence|scans)", path) and method == "GET":
+        return "programs.read"
+
+    if path == "/api/v1/findings" and method == "GET":
         return "findings.read"
+    if re.fullmatch(r"/api/v1/findings/\d+", path):
+        return {"GET": "findings.read", "DELETE": "findings.write"}.get(method, "__deny__")
+    if re.fullmatch(r"/api/v1/findings/\d+/(report|pdf|evidence)", path):
+        if method == "GET":
+            return "findings.read"
+        if path.endswith("/evidence") and method == "POST":
+            return "findings.write"
+    if re.fullmatch(r"/api/v1/findings/\d+/analyze", path) and method == "POST":
+        return "findings.write"
+    if re.fullmatch(r"/api/v1/findings/\d+/status", path) and method == "PUT":
+        return "findings.write"
 
-    if path.startswith("/api/v1/scans"):
-        if method == "POST" or path.endswith("/start"):
-            return "scans.run"
+    if path == "/api/v1/scans" and method == "GET":
+        return "programs.read"
+    if path == "/api/v1/scans/start" and method == "POST":
+        return "scans.run"
+    if re.fullmatch(r"/api/v1/scans/\d+", path) and method == "DELETE":
+        return "scans.run"
+    if re.fullmatch(r"/api/v1/scans/\d+/(logs|traffic)", path) and method == "GET":
         return "programs.read"
 
-    if path == "/api/v1/ai/chat":
+    if path == "/api/v1/ai/chat" and method == "POST":
+        return "programs.read"
+    if path in {"/api/v1/ai/providers", "/api/v1/ai/provider/status"} and method == "GET":
+        return "users.manage"
+    if re.fullmatch(r"/api/v1/ai/analyze/\d+", path) and method == "GET":
+        return "programs.read"
+    if re.fullmatch(r"/api/v1/ai/external/\d+", path) and method == "POST":
         return "programs.read"
 
-    if path.startswith("/api/v1/ai/"):
-        if path.startswith("/api/v1/ai/provider"):
-            return "users.manage"
-        return "programs.read"
-
-    # Unknown API routes are denied for authenticated accounts by default.
+    # Every unmapped route or method is denied by default.
     return "__deny__"
 
 
 def permission_allowed(role: str, method: str, path: str) -> bool:
     permission = required_permission(method, path)
-    if permission == "__deny__":
-        return False
-    if permission is None:
-        return True
+    if permission in {None, "__deny__"}:
+        return permission is None
     return has_permission(role, permission)
