@@ -124,3 +124,50 @@ def test_network_security_config_cleartext_user_ca_and_debug_overrides_are_detec
 
     assert {"APK-NET-003", "APK-NET-004", "APK-NET-005"} <= rules
     assert "res/xml/network_security_config.xml" in report["manifest"]["network_security_xml"]
+
+
+
+def test_apk_sbom_includes_embedded_maven_metadata_and_native_files():
+    manifest = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+      package="com.example.sbom">
+      <uses-sdk android:targetSdkVersion="35" />
+      <application />
+    </manifest>"""
+    report = analyze_apk_bytes(make_apk(
+        manifest,
+        extra_files={
+            "META-INF/maven/com.example/library-one/pom.properties":
+                "groupId=com.example\nartifactId=library-one\nversion=1.2.3\n",
+            "META-INF/kotlin-stdlib.version": "2.0.21\n",
+            "lib/arm64-v8a/libsample.so": "binary-placeholder",
+        },
+    ))
+
+    sbom = report["sbom"]
+    assert sbom["bomFormat"] == "CycloneDX"
+    assert sbom["specVersion"] == "1.5"
+    assert sbom["metadata"]["properties"][0]["value"] == report["sha256"]
+    purls = {item.get("purl") for item in sbom["components"]}
+    assert "pkg:maven/com.example/library-one@1.2.3" in purls
+    assert "pkg:generic/kotlin-stdlib@2.0.21" in purls
+    assert report["archive"]["dependency_inventory"]["identified_components"] == 2
+    assert report["archive"]["dependency_inventory"]["native_library_files"] == 1
+
+
+def test_apk_sbom_ignores_incomplete_or_unsafe_dependency_metadata():
+    manifest = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+      package="com.example.sbom">
+      <application />
+    </manifest>"""
+    report = analyze_apk_bytes(make_apk(
+        manifest,
+        extra_files={
+            "META-INF/maven/com.example/incomplete/pom.properties":
+                "groupId=com.example\nartifactId=incomplete\n",
+            "META-INF/maven/com.example/unsafe/pom.properties":
+                "groupId=com.example\nartifactId=unsafe\nversion=1.0\npassword=must-not-appear\n",
+            "META-INF/invalid.version": "not a version with spaces",
+        },
+    ))
+    assert report["sbom"]["components"] == []
+    assert "must-not-appear" not in str(report["sbom"])
