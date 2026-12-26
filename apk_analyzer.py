@@ -203,11 +203,72 @@ def _inspect_manifest(root: ET.Element, findings: list[dict[str, Any]]) -> dict[
             ["AndroidManifest.xml"], unprotected_exported,
         ))
 
+    deep_links = []
+    custom_scheme_components = []
+    unverified_web_link_components = []
+    for tag in ("activity", "activity-alias"):
+        for component in app.findall(tag):
+            component_name = _android_attr(component, "name", "unnamed") or "unnamed"
+            for intent_filter in component.findall("intent-filter"):
+                actions = {
+                    _android_attr(node, "name", "") or ""
+                    for node in intent_filter.findall("action")
+                }
+                categories = {
+                    _android_attr(node, "name", "") or ""
+                    for node in intent_filter.findall("category")
+                }
+                if "android.intent.action.VIEW" not in actions or "android.intent.category.BROWSABLE" not in categories:
+                    continue
+                auto_verify = _bool_attr(_android_attr(intent_filter, "autoVerify"))
+                data_entries = []
+                for data_node in intent_filter.findall("data"):
+                    entry = {}
+                    for attr in ("scheme", "host", "port", "path", "pathPrefix", "pathPattern", "mimeType"):
+                        value = _android_attr(data_node, attr)
+                        if value:
+                            entry[attr] = value[:240]
+                    if entry:
+                        data_entries.append(entry)
+                schemes = sorted({entry.get("scheme", "").lower() for entry in data_entries if entry.get("scheme")})
+                hosts = sorted({entry.get("host", "").lower() for entry in data_entries if entry.get("host")})
+                is_web_link = any(scheme in {"http", "https"} for scheme in schemes)
+                is_custom_scheme = any(scheme not in {"http", "https"} for scheme in schemes)
+                record = {
+                    "component": component_name,
+                    "schemes": schemes,
+                    "hosts": hosts,
+                    "auto_verify": auto_verify,
+                    "data": data_entries,
+                    "link_type": "web_and_custom" if is_web_link and is_custom_scheme else "web" if is_web_link else "custom" if is_custom_scheme else "unspecified",
+                }
+                deep_links.append(record)
+                if is_custom_scheme:
+                    custom_scheme_components.append(component_name)
+                if is_web_link and not auto_verify:
+                    unverified_web_link_components.append(component_name)
+
+    if custom_scheme_components:
+        findings.append(_finding(
+            "APK-LINK-001", "Browsable custom URI schemes may be claimed by other applications", "medium", "low",
+            "One or more exported browsable activities declare a non-HTTP URI scheme. Other installed applications may register the same scheme; sensitive deep-link actions could be exposed to interception or spoofing. The manifest alone does not prove sensitive actions or exploitability.",
+            "Prefer verified HTTPS Android App Links for sensitive navigation. Validate all deep-link parameters and caller-independent authorization inside the app; do not treat a custom scheme as proof of caller identity.",
+            ["AndroidManifest.xml"], sorted(set(custom_scheme_components)),
+        ))
+    if unverified_web_link_components:
+        findings.append(_finding(
+            "APK-LINK-002", "Browsable HTTP(S) links do not request automatic domain verification", "low", "low",
+            "One or more browsable HTTP(S) intent filters do not set android:autoVerify=true. This may leave link handling dependent on user choice and does not establish a takeover or vulnerability.",
+            "If the application is intended to own these web links, configure verified Android App Links, publish the matching Digital Asset Links statement, and validate all incoming URLs.",
+            ["AndroidManifest.xml"], sorted(set(unverified_web_link_components)),
+        ))
+
     return {
         "package": package,
         "target_sdk": target_sdk or None,
         "permissions": permissions,
         "exported_components": components,
+        "deep_links": deep_links,
     }
 
 

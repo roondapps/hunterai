@@ -223,3 +223,54 @@ def test_dex_analysis_is_bounded_and_reports_parser_unavailable(monkeypatch):
 
     assert report["archive"]["dex_analysis"][0]["parsed"] is False
     assert report["archive"]["dex_analysis"][0]["reason"] == "dex_parser_unavailable_or_unsupported"
+
+
+def test_manifest_reports_browsable_deep_links_and_flags_custom_scheme_without_claiming_exploit():
+    manifest = """<?xml version="1.0" encoding="utf-8"?>
+    <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+      package="com.example.links">
+      <uses-sdk android:targetSdkVersion="35" />
+      <application>
+        <activity android:name=".LinkActivity" android:exported="true">
+          <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="exampleapp" android:host="open" />
+          </intent-filter>
+          <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" android:host="links.example.test" />
+          </intent-filter>
+        </activity>
+      </application>
+    </manifest>"""
+    report = analyze_apk_bytes(make_apk(manifest))
+    links = report["manifest"]["deep_links"]
+    assert len(links) == 2
+    assert any(link["link_type"] == "custom" for link in links)
+    assert any(link["link_type"] == "web" and link["auto_verify"] is False for link in links)
+    rules = {item["rule_id"]: item for item in report["findings"]}
+    assert "APK-LINK-001" in rules
+    assert "APK-LINK-002" in rules
+    assert all(rules[rule]["verification_status"] == "unverified" for rule in ("APK-LINK-001", "APK-LINK-002"))
+    assert "does not prove" in rules["APK-LINK-001"]["description"]
+
+
+def test_manifest_does_not_treat_non_browsable_view_intent_as_deep_link():
+    manifest = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+      package="com.example.links">
+      <application>
+        <activity android:name=".InternalActivity" android:exported="true">
+          <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <data android:scheme="exampleapp" />
+          </intent-filter>
+        </activity>
+      </application>
+    </manifest>"""
+    report = analyze_apk_bytes(make_apk(manifest))
+    assert report["manifest"]["deep_links"] == []
+    assert "APK-LINK-001" not in {item["rule_id"] for item in report["findings"]}
