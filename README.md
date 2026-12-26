@@ -394,3 +394,12 @@ sudo bash scripts/apply-hunterai-egress-firewall.sh
 ```
 
 This requires rootful Docker with the iptables `DOCKER-USER` chain. It is not applied automatically by CI and does not install firewall persistence. Reapply after Docker restarts if the host firewall manager does not preserve the rules. Validate Docker embedded DNS and all required public provider endpoints on the target host before rollout. Local/private AI model endpoints, nonstandard ports, and direct external DNS resolvers will be blocked. The Compose network currently does not enable IPv6; if IPv6 is enabled separately, configure an equivalent IPv6 policy. This is defense in depth, not a substitute for deployment-specific network testing.
+
+### Egress policy ordering hardening (Phase 21)
+
+The firewall policy evaluates private and special-use destination denies before
+the conntrack established/related allowance. This prevents an already-existing
+connection to a private or special-use destination from bypassing the deny list
+when the policy is first applied. Established public web connections remain
+eligible for the stateful allowance. The dry-run regression test asserts this
+ordering; it does not replace validation against a real Docker host.
