@@ -27,6 +27,8 @@ def required_permission(method: str, path: str) -> str | None:
 
     if path == "/api/v1/settings" and method in {"GET", "POST"}:
         return "users.manage"
+    if path == "/api/v1/admin/operational-status" and method == "GET":
+        return "users.manage"
     if path == "/api/v1/audit-logs" and method == "GET":
         return "audit.read"
 
