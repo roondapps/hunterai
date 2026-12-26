@@ -184,5 +184,5 @@ Copy `.env.example` to `.env`. Never commit API keys, tokens, database files, or
 9. Docker deployment baseline: non-root app container, private app network, Caddy HTTPS reverse proxy, persistent SQLite volume, and container build CI (**merged; CI passed**).
 10. Persistent runtime AI provider configuration for read-only Docker deployments (**merged; CI passed**).
 11. Verified SQLite backup/restore utility, isolated maintenance services, and retention controls (**merged; CI passed**).
-12. Privacy-conscious authentication audit events for successful and failed logins (**in review**).
+12. Privacy-conscious authentication audit events for successful and failed logins (**merged; CI passed**).
 13. Remaining production work: encrypted off-host backup automation, secret-manager integration, monitoring/alerting, and deployment-specific security review.
