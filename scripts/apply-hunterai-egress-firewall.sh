@@ -5,6 +5,7 @@ set -euo pipefail
 
 APP_IPV4="172.30.0.3"
 CHAIN="HUNTERAI_EGRESS"
+GUARD_COMMENT="HUNTERAI_EGRESS_REBUILD_GUARD"
 IPTABLES_BIN="iptables"
 DRY_RUN=0
 
@@ -52,6 +53,17 @@ else
   run_iptables -N "$CHAIN"
 fi
 
+# Install a temporary fail-closed guard before changing the live policy chain.
+# If any later command fails, this DROP remains in DOCKER-USER and prevents
+# the app from escaping through a partially rebuilt or empty chain.
+if [[ "$DRY_RUN" -eq 1 ]]; then
+  run_iptables -I DOCKER-USER 1 -s "$APP_IPV4/32" -m comment --comment "$GUARD_COMMENT" -j DROP
+else
+  if ! "$IPTABLES_BIN" -C DOCKER-USER -s "$APP_IPV4/32" -m comment --comment "$GUARD_COMMENT" -j DROP >/dev/null 2>&1; then
+    "$IPTABLES_BIN" -I DOCKER-USER 1 -s "$APP_IPV4/32" -m comment --comment "$GUARD_COMMENT" -j DROP
+  fi
+fi
+
 run_iptables -F "$CHAIN"
 
 # Deny non-public IPv4 destinations before accepting established flows. This
@@ -82,12 +94,20 @@ run_iptables -A "$CHAIN" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 run_iptables -A "$CHAIN" -p tcp -m multiport --dports 80,443 -j ACCEPT
 run_iptables -A "$CHAIN" -j DROP
 
+# Put the complete policy ahead of the temporary guard, then remove the guard.
+# The jump is added only once, so repeated executions do not accumulate rules.
 if [[ "$DRY_RUN" -eq 1 ]]; then
+  run_iptables -D DOCKER-USER -s "$APP_IPV4/32" -j "$CHAIN"
   run_iptables -I DOCKER-USER 1 -s "$APP_IPV4/32" -j "$CHAIN"
+  run_iptables -D DOCKER-USER -s "$APP_IPV4/32" -m comment --comment "$GUARD_COMMENT" -j DROP
   echo "Dry run complete; no firewall changes were made."
 else
-  if ! "$IPTABLES_BIN" -C DOCKER-USER -s "$APP_IPV4/32" -j "$CHAIN" >/dev/null 2>&1; then
-    "$IPTABLES_BIN" -I DOCKER-USER 1 -s "$APP_IPV4/32" -j "$CHAIN"
-  fi
+  # With the guard still active, remove any stale/duplicate jumps and install
+  # exactly one jump at position 1 so host rules cannot precede this policy.
+  while "$IPTABLES_BIN" -C DOCKER-USER -s "$APP_IPV4/32" -j "$CHAIN" >/dev/null 2>&1; do
+    "$IPTABLES_BIN" -D DOCKER-USER -s "$APP_IPV4/32" -j "$CHAIN"
+  done
+  "$IPTABLES_BIN" -I DOCKER-USER 1 -s "$APP_IPV4/32" -j "$CHAIN"
+  "$IPTABLES_BIN" -D DOCKER-USER -s "$APP_IPV4/32" -m comment --comment "$GUARD_COMMENT" -j DROP
   echo "HunterAI app egress policy applied to $APP_IPV4."
 fi

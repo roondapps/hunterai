@@ -67,7 +67,6 @@ class EgressFirewallScriptTests(unittest.TestCase):
         )
         self.assertIn("Dry run complete; no firewall changes were made.", output)
 
-
     def test_private_destination_denies_precede_established_accept(self):
         private_deny = next(
             index for index, line in enumerate(self.lines)
@@ -82,6 +81,19 @@ class EgressFirewallScriptTests(unittest.TestCase):
             established_accept,
             "private destination denies must not be bypassed by conntrack state",
         )
+
+    def test_rebuild_guard_is_installed_before_flush_and_removed_after_policy_jump(self):
+        guard = "-I DOCKER-USER 1 -s 172.30.0.3/32 -m comment --comment HUNTERAI_EGRESS_REBUILD_GUARD -j DROP"
+        flush = "iptables -F HUNTERAI_EGRESS"
+        jump = "-I DOCKER-USER 1 -s 172.30.0.3/32 -j HUNTERAI_EGRESS"
+        remove_guard = "-D DOCKER-USER -s 172.30.0.3/32 -m comment --comment HUNTERAI_EGRESS_REBUILD_GUARD -j DROP"
+        guard_index = next(i for i, line in enumerate(self.lines) if guard in line)
+        flush_index = next(i for i, line in enumerate(self.lines) if flush in line)
+        jump_index = next(i for i, line in enumerate(self.lines) if jump in line)
+        remove_index = next(i for i, line in enumerate(self.lines) if remove_guard in line)
+        self.assertLess(guard_index, flush_index)
+        self.assertLess(flush_index, jump_index)
+        self.assertLess(jump_index, remove_index)
 
     def test_dry_run_is_non_mutating_and_does_not_need_root(self):
         self.assertTrue(self.lines[0].startswith("iptables -N HUNTERAI_EGRESS"))
