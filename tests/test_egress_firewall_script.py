@@ -67,6 +67,22 @@ class EgressFirewallScriptTests(unittest.TestCase):
         )
         self.assertIn("Dry run complete; no firewall changes were made.", output)
 
+
+    def test_private_destination_denies_precede_established_accept(self):
+        private_deny = next(
+            index for index, line in enumerate(self.lines)
+            if "-d 10.0.0.0/8 -j DROP" in line
+        )
+        established_accept = next(
+            index for index, line in enumerate(self.lines)
+            if "--ctstate ESTABLISHED,RELATED -j ACCEPT" in line
+        )
+        self.assertLess(
+            private_deny,
+            established_accept,
+            "private destination denies must not be bypassed by conntrack state",
+        )
+
     def test_dry_run_is_non_mutating_and_does_not_need_root(self):
         self.assertTrue(self.lines[0].startswith("iptables -N HUNTERAI_EGRESS"))
         self.assertIn("Dry run complete; no firewall changes were made.", self.result.stdout)
