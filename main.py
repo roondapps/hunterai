@@ -1,4 +1,5 @@
 import json
+import asyncio
 from fpdf import FPDF
 import io
 from fastapi.responses import StreamingResponse
@@ -23,6 +24,7 @@ from login_rate_limit import is_login_blocked, record_login_failure, clear_login
 from security_audit import record_auth_event
 from operational_status import get_operational_status, OperationalStatusError
 from apk_analyzer import analyze_apk_bytes, APKAnalysisError
+from osv_vulnerability_lookup import lookup_osv_vulnerabilities
 from web_security_analyzer import analyze_response_headers
 
 # Load the shared API token before middleware evaluates the first request.
@@ -336,7 +338,7 @@ def admin_operational_status():
 
 
 @app.post("/api/v1/apk/analyze")
-async def analyze_android_apk(program_id: int, request: Request):
+async def analyze_android_apk(program_id: int, request: Request, lookup_osv: bool = False):
     """Analyze an uploaded APK statically; never installs or executes the package."""
     if getattr(request.state, "user", None) is None:
         raise HTTPException(401, detail="A valid user session is required for APK analysis")
@@ -369,6 +371,9 @@ async def analyze_android_apk(program_id: int, request: Request):
         report = analyze_apk_bytes(b"".join(chunks), request.headers.get("x-apk-filename", "uploaded.apk"))
     except APKAnalysisError as exc:
         raise HTTPException(422, detail=str(exc))
+    if lookup_osv:
+        # Explicit opt-in: send only versioned Maven package identifiers, never the APK.
+        report["osv_lookup"] = await asyncio.to_thread(lookup_osv_vulnerabilities, report["sbom"])
     with get_connection() as conn:
         conn.execute(
             "INSERT INTO audit_logs (actor, action, details) VALUES (?, ?, ?)",
@@ -380,6 +385,8 @@ async def analyze_android_apk(program_id: int, request: Request):
                     "sha256": report["sha256"],
                     "finding_count": report["summary"]["finding_count"],
                     "analysis_mode": "static_only",
+                    "osv_lookup_requested": lookup_osv,
+                    "osv_lookup_status": report.get("osv_lookup", {}).get("status") if lookup_osv else "not_requested",
                 }, sort_keys=True),
             ),
         )
