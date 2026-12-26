@@ -498,18 +498,15 @@ def perform_scan(program_id: int, scan_job_id: int):
             if current_url in visited or depth > max_depth or not policy.is_allowed_url(current_url):
                 continue
             visited.add(current_url)
+            response = None
             try:
                 response = safe_get(
                     current_url, timeout=(3, 8), stream=True,
                     headers={"User-Agent": "HunterAI-Authorized-Research/1.0"},
                 )
                 if response.is_redirect:
-                    response.close()
-                    response._hunterai_session.close()
                     continue
                 body = response.raw.read(2 * 1024 * 1024 + 1, decode_content=True)
-                response.close()
-                response._hunterai_session.close()
                 if len(body) > 2 * 1024 * 1024:
                     add_log("[-] Halaman dilewati karena melebihi batas 2 MiB.")
                     continue
@@ -523,6 +520,10 @@ def perform_scan(program_id: int, scan_job_id: int):
                         queue.append((link, depth + 1))
             except (requests.RequestException, UnsafeTargetError) as exc:
                 add_log(f"[-] Crawler memblokir atau gagal mengambil {current_url}: {exc}")
+            finally:
+                if response is not None:
+                    response.close()
+                    response._hunterai_session.close()
         return list(visited)
 
     try:
@@ -646,8 +647,9 @@ def perform_scan(program_id: int, scan_job_id: int):
                     add_log(f"[*] Assessment terotorisasi: {target_url}")
                     # Low-impact HTTP response review: one in-scope GET, no redirects,
                     # no exploit payloads, and no response body is downloaded.
+                    response = None
                     try:
-                        with safe_get(
+                        response = safe_get(
                             target_url,
                             timeout=(3, 8),
                             stream=True,
@@ -655,17 +657,16 @@ def perform_scan(program_id: int, scan_job_id: int):
                                 "User-Agent": "HunterAI-Authorized-Research/1.0",
                                 "Origin": "https://hunterai.invalid",
                             },
-                        ) as response:
-                            raw_headers = getattr(response.raw, "headers", None)
-                            if raw_headers is not None and hasattr(raw_headers, "getlist"):
-                                cookie_headers = raw_headers.getlist("Set-Cookie")
-                            else:
-                                cookie_value = response.headers.get("Set-Cookie", "")
-                                cookie_headers = [cookie_value] if cookie_value else []
-                            web_signals = analyze_response_headers(
-                                target_url, response.status_code, response.headers, cookie_headers
-                            )
-                        response._hunterai_session.close()
+                        )
+                        raw_headers = getattr(response.raw, "headers", None)
+                        if raw_headers is not None and hasattr(raw_headers, "getlist"):
+                            cookie_headers = raw_headers.getlist("Set-Cookie")
+                        else:
+                            cookie_value = response.headers.get("Set-Cookie", "")
+                            cookie_headers = [cookie_value] if cookie_value else []
+                        web_signals = analyze_response_headers(
+                            target_url, response.status_code, response.headers, cookie_headers
+                        )
                         for signal in web_signals:
                             evidence = "; ".join(signal.get("evidence", []))
                             description = (
@@ -684,6 +685,10 @@ def perform_scan(program_id: int, scan_job_id: int):
                             add_log(f"[!] Sinyal konfigurasi web disimpan: {signal['rule_id']}.")
                     except (requests.RequestException, UnsafeTargetError):
                         add_log("[-] Pemeriksaan header HTTP diblokir atau tidak tersedia untuk target ini.")
+                    finally:
+                        if response is not None:
+                            response.close()
+                            response._hunterai_session.close()
 
                     try:
                         result = subprocess.run(
