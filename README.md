@@ -82,6 +82,7 @@ The bootstrap command refuses to run after any account exists. Do not put the bo
 - Send the shared API token in `X-HunterAI-Token` and the user session in `Authorization: Bearer <session>` after accounts have been provisioned.
 - `GET/POST /api/v1/users` and `PATCH /api/v1/users/{id}/active` are restricted to admins.
 - Session tokens are random and only their SHA-256 digests are stored. Inactive accounts cannot use existing sessions.
+- Successful and failed login attempts are recorded in the audit log using truncated SHA-256 fingerprints for usernames and client addresses; raw usernames, IP addresses, passwords, and session tokens are not stored in these event details.
 - Route permissions are mapped explicitly; unknown API routes are denied for authenticated users.
 - Roles: admin manages users and all capabilities; analyst manages programs/assets/findings and can start scoped tasks; reviewer reads records and decides approvals; viewer has read-only access.
 
@@ -183,4 +184,5 @@ Copy `.env.example` to `.env`. Never commit API keys, tokens, database files, or
 9. Docker deployment baseline: non-root app container, private app network, Caddy HTTPS reverse proxy, persistent SQLite volume, and container build CI (**merged; CI passed**).
 10. Persistent runtime AI provider configuration for read-only Docker deployments (**merged; CI passed**).
 11. Verified SQLite backup/restore utility, isolated maintenance services, and retention controls (**merged; CI passed**).
-12. Remaining production work: encrypted off-host backup automation, secret-manager integration, monitoring/alerting, and deployment-specific security review.
+12. Privacy-conscious authentication audit events for successful and failed logins (**in review**).
+13. Remaining production work: encrypted off-host backup automation, secret-manager integration, monitoring/alerting, and deployment-specific security review.
