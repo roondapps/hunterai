@@ -320,3 +320,18 @@ This is triage assistance, not a CVSS re-calculation, exploitability assessment,
 APK static analysis now inventories manifest intent filters that combine `ACTION_VIEW` and `CATEGORY_BROWSABLE`, including declared schemes, hosts, paths, MIME types, and `android:autoVerify`. It reports low-confidence, unverified review signals for custom URI schemes and HTTP(S) links without automatic verification.
 
 A custom scheme can potentially be registered by another installed application, but its presence alone does not prove interception, sensitive actions, or exploitability. Verified HTTPS Android App Links are preferable for sensitive navigation. The app must still validate every incoming parameter and enforce authorization independently of the link caller. The analyzer does not install apps, resolve links, or test runtime routing.
+
+
+## Network safety hardening (Phase 18)
+
+Active HTTP assessment now performs a DNS preflight and rejects targets that resolve
+to loopback, private, link-local, reserved, or otherwise non-global IP addresses.
+HTTP requests do not follow redirects, do not inherit proxy settings from the process
+environment, and crawler response bodies are capped at 2 MiB. The same public-address
+preflight is applied before the authorized scan workflow launches target-specific
+scanner tools.
+
+**Important limitation:** DNS preflight followed by a separate client connection is
+not a complete DNS-rebinding defense because the hostname may be resolved again at
+connect time. Production deployments must also enforce outbound firewall/container
+egress rules that deny private, loopback, link-local, and cloud-metadata networks.
