@@ -113,3 +113,28 @@ def test_login_success_and_failure_are_audited_without_raw_identifiers(client):
         assert "audit-user" not in row["details"]
         assert "test-shared-token" not in row["details"]
         assert succeeded.json()["access_token"] not in row["details"]
+
+
+def test_operational_diagnostics_are_available_only_to_admin(client, monkeypatch):
+    http, _ = client
+    monkeypatch.setattr(main, "get_operational_status", lambda: {
+        "status": "healthy",
+        "database": {"integrity": "ok", "schema": "complete", "missing_tables": []},
+        "records": {"users": 2},
+        "authentication": {"login_events_last_24h": 3},
+    })
+
+    admin = rbac.create_user("ops-admin", "secure-password-123", "admin")
+    admin_token = auth_sessions.create_session(admin["id"])["access_token"]
+    allowed = http.get(
+        "/api/v1/admin/operational-status", headers=_headers(admin_token)
+    )
+    assert allowed.status_code == 200
+    assert allowed.json()["authentication"]["login_events_last_24h"] == 3
+
+    analyst = rbac.create_user("ops-analyst", "secure-password-123", "analyst")
+    analyst_token = auth_sessions.create_session(analyst["id"])["access_token"]
+    denied = http.get(
+        "/api/v1/admin/operational-status", headers=_headers(analyst_token)
+    )
+    assert denied.status_code == 403
