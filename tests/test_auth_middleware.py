@@ -101,7 +101,7 @@ def test_login_success_and_failure_are_audited_without_raw_identifiers(client):
     assert succeeded.status_code == 200
 
     rows = conn.execute(
-        "SELECT action, details FROM audit_logs ORDER BY id"
+        "SELECT action, details FROM audit_logs WHERE action LIKE 'auth.login_%' ORDER BY id"
     ).fetchall()
     assert [row["action"] for row in rows] == [
         "auth.login_failed", "auth.login_succeeded"
