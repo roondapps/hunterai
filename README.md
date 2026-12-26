@@ -370,3 +370,27 @@ bound used by the C++ HTTP tools.
 These regression tests validate the response-buffer helper only; they do not
 replace integration testing, deployment egress controls, or authorized human
 review of scanner results.
+
+
+## Container egress firewall policy (Phase 20)
+
+The optional host-side script `scripts/apply-hunterai-egress-firewall.sh` applies an IPv4 egress policy to the HunterAI app container (`172.30.0.3`) through Docker's iptables `DOCKER-USER` chain.
+
+- Allows replies to established or related connections.
+- Blocks private, loopback, link-local, shared-address, documentation, benchmarking, multicast, and reserved IPv4 destinations. This includes the private Compose subnet, so the app cannot initiate connections to Caddy or the maintenance container.
+- Allows new outbound TCP connections only to public web destinations on ports 80 and 443.
+- Denies all other new IPv4 egress from the app container.
+
+Preview without changing host firewall state:
+
+```bash
+bash scripts/apply-hunterai-egress-firewall.sh --dry-run
+```
+
+Apply manually on a Linux Docker host after reviewing the script:
+
+```bash
+sudo bash scripts/apply-hunterai-egress-firewall.sh
+```
+
+This requires rootful Docker with the iptables `DOCKER-USER` chain. It is not applied automatically by CI and does not install firewall persistence. Reapply after Docker restarts if the host firewall manager does not preserve the rules. Validate Docker embedded DNS and all required public provider endpoints on the target host before rollout. Local/private AI model endpoints, nonstandard ports, and direct external DNS resolvers will be blocked. The Compose network currently does not enable IPv6; if IPv6 is enabled separately, configure an equivalent IPv6 policy. This is defense in depth, not a substitute for deployment-specific network testing.
