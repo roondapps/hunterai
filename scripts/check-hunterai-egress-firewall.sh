@@ -32,11 +32,11 @@ expected_rules+=(
   "-A $CHAIN -j DROP"
 )
 mapfile -t actual_lines <<< "$actual_rules"
-if (( \${#actual_lines[@]} != \${#expected_rules[@]} )); then
-  fail "expected \${#expected_rules[@]} chain rules, found \${#actual_lines[@]}; inspect with iptables -S $CHAIN."
+if (( ${#actual_lines[@]} != ${#expected_rules[@]} )); then
+  fail "expected ${#expected_rules[@]} chain rules, found ${#actual_lines[@]}; inspect with iptables -S $CHAIN."
 fi
-for index in "\${!expected_rules[@]}"; do
-  if [[ "\${actual_lines[$index]}" != "\${expected_rules[$index]}" ]]; then
+for index in "${!expected_rules[@]}"; do
+  if [[ "${actual_lines[$index]}" != "${expected_rules[$index]}" ]]; then
     fail "rule $((index + 1)) differs from the expected policy; inspect with iptables -S $CHAIN."
   fi
 done
