@@ -7,12 +7,14 @@ from apk_analyzer import APKAnalysisError, analyze_apk_bytes
 from auth_policy import permission_allowed, required_permission
 
 
-def make_apk(manifest: str, dex: bytes = b"") -> bytes:
+def make_apk(manifest: str, dex: bytes = b"", extra_files: dict[str, str] | None = None) -> bytes:
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("AndroidManifest.xml", manifest)
         if dex:
             archive.writestr("classes.dex", dex)
+        for name, content in (extra_files or {}).items():
+            archive.writestr(name, content)
     return stream.getvalue()
 
 
@@ -80,3 +82,45 @@ def test_apk_endpoint_requires_scan_permission_and_is_fail_closed():
     assert permission_allowed("analyst", "POST", "/api/v1/apk/analyze") is True
     assert permission_allowed("viewer", "POST", "/api/v1/apk/analyze") is False
     assert required_permission("GET", "/api/v1/apk/analyze") == "__deny__"
+
+
+
+def test_legacy_target_sdk_without_cleartext_setting_and_implicit_exported_component_are_flagged():
+    manifest = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+      package="com.example.legacy">
+      <uses-sdk android:targetSdkVersion="27" />
+      <application>
+        <activity android:name=".ShareActivity">
+          <intent-filter><action android:name="android.intent.action.SEND" /></intent-filter>
+        </activity>
+      </application>
+    </manifest>"""
+    report = analyze_apk_bytes(make_apk(manifest))
+    rules = {item["rule_id"] for item in report["findings"]}
+
+    assert "APK-NET-002" in rules
+    assert "APK-COMP-001" in rules
+    exported = report["manifest"]["exported_components"]
+    assert exported[0]["exported_inferred"] is True
+
+
+def test_network_security_config_cleartext_user_ca_and_debug_overrides_are_detected():
+    manifest = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+      package="com.example.network">
+      <uses-sdk android:targetSdkVersion="35" />
+      <application android:networkSecurityConfig="@xml/network_security_config" />
+    </manifest>"""
+    network_config = """<network-security-config>
+      <base-config cleartextTrafficPermitted="true">
+        <trust-anchors><certificates src="system" /><certificates src="user" /></trust-anchors>
+      </base-config>
+      <debug-overrides><trust-anchors><certificates src="user" /></trust-anchors></debug-overrides>
+    </network-security-config>"""
+    report = analyze_apk_bytes(make_apk(
+        manifest,
+        extra_files={"res/xml/network_security_config.xml": network_config},
+    ))
+    rules = {item["rule_id"] for item in report["findings"]}
+
+    assert {"APK-NET-003", "APK-NET-004", "APK-NET-005"} <= rules
+    assert "res/xml/network_security_config.xml" in report["manifest"]["network_security_xml"]
