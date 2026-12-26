@@ -53,9 +53,10 @@ else
 fi
 
 run_iptables -F "$CHAIN"
-run_iptables -A "$CHAIN" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 
-# Deny non-public IPv4 destinations, including the Compose subnet itself.
+# Deny non-public IPv4 destinations before accepting established flows. This
+# also terminates pre-existing connections to private or special-use networks
+# when the policy is applied, rather than letting conntrack bypass the denies.
 for cidr in \
   0.0.0.0/8 \
   10.0.0.0/8 \
@@ -77,6 +78,7 @@ do
   run_iptables -A "$CHAIN" -d "$cidr" -j DROP
 done
 
+run_iptables -A "$CHAIN" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 run_iptables -A "$CHAIN" -p tcp -m multiport --dports 80,443 -j ACCEPT
 run_iptables -A "$CHAIN" -j DROP
 
