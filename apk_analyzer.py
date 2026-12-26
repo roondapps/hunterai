@@ -223,7 +223,8 @@ def analyze_apk_bytes(payload: bytes, filename: str = "uploaded.apk") -> dict[st
                 raise APKAnalysisError("APK expands beyond the 512 MiB analysis limit")
             file_names.append(path)
             if path == "AndroidManifest.xml":
-                manifest_info = info
+                if info.file_size > 4 * 1024 * 1024:
+                    raise APKAnalysisError("Android manifest exceeds the 4 MiB analysis limit")
             if re.fullmatch(r"classes(?:\d+)?\.dex", path):
                 dex_files.append(path)
 
