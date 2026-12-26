@@ -9,6 +9,7 @@ import hashlib
 import io
 import re
 import tempfile
+import uuid
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -272,6 +273,113 @@ def _inspect_network_security_resources(archive, infos, findings: list[dict[str,
     return inspected
 
 
+
+
+def _parse_java_properties(data: bytes) -> dict[str, str]:
+    """Parse the small, UTF-8/Latin-1 subset used by Maven pom.properties."""
+    result: dict[str, str] = {}
+    try:
+        content = data.decode("utf-8", errors="replace")
+    except Exception:
+        return result
+    for line in content.splitlines():
+        line = line.strip()
+        if not line or line.startswith(("#", "!")):
+            continue
+        match = re.match(r"^([A-Za-z][A-Za-z0-9_.-]{0,80})\s*[=:]\s*(.{1,240})$", line)
+        if match:
+            result[match.group(1)] = match.group(2).strip()
+    return result
+
+
+def _safe_component_value(value: str) -> bool:
+    return bool(value) and len(value) <= 240 and not any(ord(char) < 32 for char in value)
+
+
+def _build_apk_sbom(archive, infos: list[zipfile.ZipInfo], apk_sha256: str) -> dict[str, Any]:
+    """Build a CycloneDX 1.5 inventory from dependency metadata actually present."""
+    components: dict[str, dict[str, Any]] = {}
+    evidence: dict[str, set[str]] = {}
+
+    for info in infos:
+        path = info.filename
+        if info.is_dir() or info.file_size > 64 * 1024:
+            continue
+
+        if path.startswith("META-INF/maven/") and path.endswith("/pom.properties"):
+            parts = path.split("/")
+            if len(parts) < 5:
+                continue
+            props = _parse_java_properties(archive.read(path))
+            group = props.get("groupId", "")
+            artifact = props.get("artifactId", "")
+            version = props.get("version", "")
+            if not all(_safe_component_value(value) for value in (group, artifact, version)):
+                continue
+            purl = f"pkg:maven/{group}/{artifact}@{version}"
+            components[purl] = {
+                "type": "library",
+                "name": artifact,
+                "group": group,
+                "version": version,
+                "purl": purl,
+                "bom-ref": purl,
+                "scope": "required",
+                "properties": [{"name": "hunterai:evidence", "value": path}],
+            }
+            evidence.setdefault(purl, set()).add(path)
+
+        elif path.startswith("META-INF/") and path.endswith(".version"):
+            raw = archive.read(path).decode("utf-8", errors="ignore").strip()
+            name = Path(path).name[:-len(".version")]
+            if not _safe_component_value(name) or not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+_-]{0,100}", raw):
+                continue
+            purl = f"pkg:generic/{name}@{raw}"
+            components.setdefault(purl, {
+                "type": "library",
+                "name": name,
+                "version": raw,
+                "purl": purl,
+                "bom-ref": purl,
+                "scope": "required",
+                "properties": [{"name": "hunterai:evidence", "value": path}],
+            })
+            evidence.setdefault(purl, set()).add(path)
+
+    # Native libraries are inventoried as files, not guessed as named packages.
+    for info in infos:
+        path = info.filename
+        if info.is_dir() or not path.startswith("lib/") or not path.endswith(".so"):
+            continue
+        name = Path(path).name
+        bom_ref = f"urn:hunterai:apk-file:{hashlib.sha256(path.encode()).hexdigest()[:24]}"
+        components[bom_ref] = {
+            "type": "file",
+            "name": name,
+            "bom-ref": bom_ref,
+            "scope": "required",
+            "properties": [{"name": "hunterai:evidence", "value": path}],
+        }
+
+    ordered = [components[key] for key in sorted(components)]
+    serial = uuid.UUID(bytes=bytes.fromhex(apk_sha256[:32]), version=5)
+    return {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "serialNumber": f"urn:uuid:{serial}",
+        "version": 1,
+        "metadata": {
+            "tools": [{"vendor": "RONDAPPS", "name": "HunterAI APK Static Analyzer", "version": "0.2.0"}],
+            "properties": [{"name": "hunterai:apk-sha256", "value": apk_sha256}],
+        },
+        "components": ordered,
+        "dependencies": [
+            {"ref": item["bom-ref"], "dependsOn": []}
+            for item in ordered
+        ],
+    }
+
+
 def analyze_apk_bytes(payload: bytes, filename: str = "uploaded.apk") -> dict[str, Any]:
     """Analyze APK structure and static indicators without executing the package."""
     if not isinstance(payload, bytes) or not payload:
@@ -323,6 +431,8 @@ def analyze_apk_bytes(payload: bytes, filename: str = "uploaded.apk") -> dict[st
         manifest_summary["network_security_xml"] = _inspect_network_security_resources(
             archive, infos, findings
         )
+        apk_checksum = hashlib.sha256(payload).hexdigest()
+        sbom = _build_apk_sbom(archive, infos, apk_checksum)
 
         for info in infos:
             path = info.filename
@@ -396,7 +506,14 @@ def analyze_apk_bytes(payload: bytes, filename: str = "uploaded.apk") -> dict[st
             "entry_count": len(file_names),
             "dex_files": sorted(dex_files),
             "native_libraries": sorted(name for name in file_names if name.startswith("lib/") and name.endswith(".so")),
+            "dependency_inventory": {
+                "component_count": len(sbom["components"]),
+                "identified_components": len([item for item in sbom["components"] if item["type"] == "library"]),
+                "native_library_files": len([item for item in sbom["components"] if item["type"] == "file"]),
+                "versioned_components_only": True,
+            },
         },
+        "sbom": sbom,
         "summary": {
             "finding_count": len(findings),
             "by_severity": {
@@ -410,7 +527,8 @@ def analyze_apk_bytes(payload: bytes, filename: str = "uploaded.apk") -> dict[st
             "Static heuristics can produce false positives and false negatives.",
             "No APK installation, execution, dynamic instrumentation, or network traffic testing was performed.",
             "Native libraries and obfuscated code may require specialized reverse engineering.",
-            "Dependency CVE matching and runtime behavior analysis are not included in this first version.",
+            "The SBOM only includes dependency metadata embedded in the APK; dependencies without retained metadata may be missed.",
+            "CVE matching is not performed by the offline SBOM inventory; use a trusted vulnerability database as a separate, reviewed step.",
             "A human reviewer must validate each signal before marking a vulnerability confirmed.",
         ],
     }
