@@ -37,6 +37,7 @@ from ai_service import analyze_program_with_provider, chat_with_provider, analyz
 from intelligence import analyze_program
 from database import initialize_database, get_connection
 from scope_policy import ScopePolicy
+from network_safety import UnsafeTargetError, resolve_public_target, safe_get
 from asset_inventory import AssetInventoryError, add_asset, list_assets, delete_asset
 from finding_management import (
     FindingManagementError, create_finding, list_findings,
@@ -498,14 +499,21 @@ def perform_scan(program_id: int, scan_job_id: int):
                 continue
             visited.add(current_url)
             try:
-                response = requests.get(
-                    current_url, timeout=5,
+                response = safe_get(
+                    current_url, timeout=(3, 8), stream=True,
                     headers={"User-Agent": "HunterAI-Authorized-Research/1.0"},
-                    allow_redirects=False
                 )
                 if response.is_redirect:
+                    response.close()
+                    response._hunterai_session.close()
                     continue
-                soup = BeautifulSoup(response.text, "html.parser")
+                body = response.raw.read(2 * 1024 * 1024 + 1, decode_content=True)
+                response.close()
+                response._hunterai_session.close()
+                if len(body) > 2 * 1024 * 1024:
+                    add_log("[-] Halaman dilewati karena melebihi batas 2 MiB.")
+                    continue
+                soup = BeautifulSoup(body, "html.parser")
                 for anchor in soup.find_all("a", href=True):
                     link = urljoin(current_url, anchor["href"])
                     if (
@@ -557,6 +565,11 @@ def perform_scan(program_id: int, scan_job_id: int):
                 domain = urlparse(base_url).hostname
                 if not domain:
                     add_log(f"[-] Scope tidak valid dan dilewati: {base_url}")
+                    continue
+                try:
+                    resolve_public_target(base_url)
+                except UnsafeTargetError as exc:
+                    add_log(f"[-] Target diblokir oleh network safety: {exc}")
                     continue
                 add_log(f"[*] Memproses scope: {base_url}")
 
@@ -629,10 +642,9 @@ def perform_scan(program_id: int, scan_job_id: int):
                     # Low-impact HTTP response review: one in-scope GET, no redirects,
                     # no exploit payloads, and no response body is downloaded.
                     try:
-                        with requests.get(
+                        with safe_get(
                             target_url,
                             timeout=(3, 8),
-                            allow_redirects=False,
                             stream=True,
                             headers={
                                 "User-Agent": "HunterAI-Authorized-Research/1.0",
@@ -648,6 +660,7 @@ def perform_scan(program_id: int, scan_job_id: int):
                             web_signals = analyze_response_headers(
                                 target_url, response.status_code, response.headers, cookie_headers
                             )
+                        response._hunterai_session.close()
                         for signal in web_signals:
                             evidence = "; ".join(signal.get("evidence", []))
                             description = (
@@ -664,8 +677,8 @@ def perform_scan(program_id: int, scan_job_id: int):
                             )
                             conn.commit()
                             add_log(f"[!] Sinyal konfigurasi web disimpan: {signal['rule_id']}.")
-                    except requests.RequestException:
-                        add_log("[-] Pemeriksaan header HTTP tidak tersedia untuk target ini.")
+                    except (requests.RequestException, UnsafeTargetError):
+                        add_log("[-] Pemeriksaan header HTTP diblokir atau tidak tersedia untuk target ini.")
 
                     try:
                         result = subprocess.run(
