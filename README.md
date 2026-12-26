@@ -335,3 +335,24 @@ scanner tools.
 not a complete DNS-rebinding defense because the hostname may be resolved again at
 connect time. Production deployments must also enforce outbound firewall/container
 egress rules that deny private, loopback, link-local, and cloud-metadata networks.
+
+
+## Scanner reliability and safe request limits (Phase 19)
+
+The C++ HTTP tools share conservative libcurl defaults: TLS peer and hostname
+verification are enabled, redirects are disabled, HTTP(S) protocols are restricted,
+connection and total request timeouts are set, and decompressed response bodies are
+limited to 1 MiB. Path discovery is GET-only; methods that can change server state
+(such as PUT, DELETE, POST, and TRACE) are not sent by the recon tool.
+
+The web reflection review now sends only a harmless inert marker and reports a
+manual-review signal rather than a vulnerability finding. It no longer sends
+XSS, SQL injection, local-file, SSRF, command-injection, or open-redirect payloads.
+Port scanners use bounded concurrency and non-blocking connections with timeouts.
+The application passes a previously validated public IPv4 address to the port
+scanner instead of passing a hostname that the IPv4-only scanner could misinterpret.
+
+All scanner output remains triage evidence, not proof of exploitability. Only
+explicitly authorized in-scope assets may be assessed, and human verification
+remains required. Network-level egress filtering is still required to mitigate
+DNS rebinding between Python preflight and native client connection.
