@@ -647,6 +647,7 @@ def perform_scan(program_id: int, scan_job_id: int):
                         for signal in web_signals:
                             evidence = "; ".join(signal.get("evidence", []))
                             description = (
+                                f"Severity signal: {signal['severity']}; confidence: {signal['confidence']}. "
                                 f"{signal['description']} Remediation: {signal['remediation']} "
                                 f"Evidence: {evidence}. URL: {target_url}. "
                                 "Unverified configuration signal; human verification required."
@@ -655,7 +656,7 @@ def perform_scan(program_id: int, scan_job_id: int):
                                 """INSERT INTO findings
                                    (program_id, title, severity, description, verification_status)
                                    VALUES (?, ?, ?, ?, 'unverified')""",
-                                (program_id, f"Web security signal: {signal['title']}", "Unverified", description),
+                                (program_id, f"Web security signal [{signal['rule_id']}]: {signal['title']}", signal["severity"], description),
                             )
                             conn.commit()
                             add_log(f"[!] Sinyal konfigurasi web disimpan: {signal['rule_id']}.")
