@@ -2,7 +2,7 @@
 set -euo pipefail
 APP_IPV4="172.30.0.3"
 CHAIN="HUNTERAI_EGRESS"
-IPTABLES_BIN="\${IPTABLES_BIN:-iptables}"
+IPTABLES_BIN="${IPTABLES_BIN:-iptables}"
 fail() { echo "Egress policy verification failed: $*" >&2; exit 1; }
 if ! command -v "$IPTABLES_BIN" >/dev/null 2>&1; then fail "iptables was not found."; fi
 if ! "$IPTABLES_BIN" -C DOCKER-USER -s "$APP_IPV4/32" -j "$CHAIN" >/dev/null 2>&1; then
