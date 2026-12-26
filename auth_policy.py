@@ -76,6 +76,9 @@ def required_permission(method: str, path: str) -> str | None:
     if re.fullmatch(r"/api/v1/scans/\d+/(logs|traffic)", path) and method == "GET":
         return "programs.read"
 
+    if path == "/api/v1/apk/analyze" and method == "POST":
+        return "scans.run"
+
     if path == "/api/v1/ai/chat" and method == "POST":
         return "ai.use"
     if path in {"/api/v1/ai/providers", "/api/v1/ai/provider/status"} and method == "GET":

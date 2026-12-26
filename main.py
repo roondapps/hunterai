@@ -22,6 +22,7 @@ from rbac import RBACError, authenticate_user, create_user, set_user_active
 from login_rate_limit import is_login_blocked, record_login_failure, clear_login_failures
 from security_audit import record_auth_event
 from operational_status import get_operational_status, OperationalStatusError
+from apk_analyzer import analyze_apk_bytes, APKAnalysisError
 
 # Load the shared API token before middleware evaluates the first request.
 load_dotenv(Path(__file__).parent / ".env", override=True)
@@ -329,6 +330,62 @@ def admin_operational_status():
         return get_operational_status()
     except OperationalStatusError:
         raise HTTPException(503, detail="Operational diagnostics unavailable")
+
+
+
+
+@app.post("/api/v1/apk/analyze")
+async def analyze_android_apk(program_id: int, request: Request):
+    """Analyze an uploaded APK statically; never installs or executes the package."""
+    if getattr(request.state, "user", None) is None:
+        raise HTTPException(401, detail="A valid user session is required for APK analysis")
+    if program_id <= 0:
+        raise HTTPException(422, detail="program_id must be positive")
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > 200 * 1024 * 1024:
+                raise HTTPException(413, detail="APK exceeds the 200 MiB analysis limit")
+        except ValueError:
+            raise HTTPException(400, detail="Invalid Content-Length")
+    with get_connection() as conn:
+        program = conn.execute(
+            "SELECT id, authorization_confirmed FROM programs WHERE id = ?", (program_id,)
+        ).fetchone()
+    if program is None:
+        raise HTTPException(404, detail="Program not found")
+    if not program["authorization_confirmed"]:
+        raise HTTPException(403, detail="Program authorization must be confirmed before APK analysis")
+
+    chunks = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > 200 * 1024 * 1024:
+            raise HTTPException(413, detail="APK exceeds the 200 MiB analysis limit")
+        chunks.append(chunk)
+    try:
+        report = analyze_apk_bytes(b"".join(chunks), request.headers.get("x-apk-filename", "uploaded.apk"))
+    except APKAnalysisError as exc:
+        raise HTTPException(422, detail=str(exc))
+    with get_connection() as conn:
+        conn.execute(
+            "INSERT INTO audit_logs (actor, action, details) VALUES (?, ?, ?)",
+            (
+                request.state.user["username"],
+                "apk.static_analysis.completed",
+                json.dumps({
+                    "program_id": program_id,
+                    "sha256": report["sha256"],
+                    "finding_count": report["summary"]["finding_count"],
+                    "analysis_mode": "static_only",
+                }, sort_keys=True),
+            ),
+        )
+        conn.commit()
+    report["program_id"] = program_id
+    report["human_verification_required"] = True
+    return report
 
 
 @app.post("/api/v1/programs")
