@@ -242,3 +242,19 @@ curl --fail-with-body -X POST \
 The initial analyzer inspects the Android manifest, sensitive permissions, exported components, debuggable/backup/cleartext settings, target SDK, DEX and selected resource strings for credential patterns, WebView bridges, certificate-validation indicators, and weak cryptography indicators. It uses bounded archive size/entry limits, rejects unsafe archive paths, never extracts files, and deliberately redacts possible secret values from results.
 
 **Important limits:** every result is an unverified static signal, not a confirmed vulnerability. This first version does not yet perform dynamic testing, runtime instrumentation, full Java/Kotlin decompilation, native-code reverse engineering, dependency CVE matching, or automated exploit validation. Those require separate controlled modules and explicit human approval. Never upload an APK unless you own it or have permission to assess it.
+
+
+## Web security configuration intelligence (Phase 9 foundation)
+
+The authorized web scan workflow now performs one low-impact HTTP GET for each in-scope assessment URL before running the existing research utility. The request does not follow redirects, sends no exploit payload, and does not download the response body. A test Origin value is used to identify servers that reflect arbitrary CORS origins. Out-of-scope URLs are filtered by the existing fail-closed program scope policy before this check.
+
+The response analyzer reports unverified signals for:
+- HTTPS/HSTS configuration and HSTS max-age.
+- Content Security Policy presence and unsafe script directives.
+- MIME sniffing and clickjacking protections.
+- Referrer-Policy and Permissions-Policy.
+- CORS origin reflection and inconsistent wildcard/credential configuration.
+- Cookie Secure, HttpOnly, and SameSite attributes (cookie values are never stored).
+- Informational Server and X-Powered-By disclosure.
+
+Signals are saved in the program findings list with verification status `unverified`; the scanner does not assert exploitability. A missing header is not automatically a vulnerability: application behavior, endpoint sensitivity, browser context, reverse proxies, and intended deployment policy must be reviewed. Active vulnerability validation and authenticated business-logic testing remain separate, approval-gated work.
