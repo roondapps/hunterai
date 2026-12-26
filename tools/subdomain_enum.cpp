@@ -41,7 +41,8 @@ int main(int argc, char* argv[]) {
     }
 
     const regex name_value(R"("name_value"\s*:\s*"([^"]+)")");
-    const regex valid_name("^[A-Za-z0-9][A-Za-z0-9.-]*\\." + domain + "$");
+    const regex valid_name(R"(^[A-Za-z0-9][A-Za-z0-9.-]*$)");
+    const string suffix = "." + domain;
     auto begin = sregex_iterator(response.body.begin(), response.body.end(), name_value);
     auto end = sregex_iterator();
     for (auto it = begin; it != end; ++it) {
@@ -50,7 +51,9 @@ int main(int argc, char* argv[]) {
         while (start <= names.size()) {
             const size_t pos = names.find("\\n", start);
             const string candidate = names.substr(start, pos == string::npos ? pos : pos - start);
-            if (regex_match(candidate, valid_name)) cout << candidate << "\n";
+            const bool in_domain = candidate.size() > suffix.size() &&
+                candidate.compare(candidate.size() - suffix.size(), suffix.size(), suffix) == 0;
+            if (in_domain && regex_match(candidate, valid_name)) cout << candidate << "\n";
             if (pos == string::npos) break;
             start = pos + 2;
         }
