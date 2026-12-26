@@ -216,3 +216,29 @@ Copy `.env.example` to `.env`. Never commit API keys, tokens, database files, or
 12. Privacy-conscious authentication audit events for successful and failed logins (**merged; CI passed**).
 13. Read-only, admin-only operational diagnostics with SQLite integrity checks, schema checks, aggregate counts, and privacy-safe authentication activity (**in review**).
 14. Encrypted off-site backup uploader with authenticated encryption and S3-compatible storage (**implemented; configure provider credentials and host schedule before use**).\n15. Remaining production work: secret-manager integration, external monitoring/alerting, and deployment-specific security review.
+
+
+## Android APK static analysis (Phase 8 foundation)
+
+HunterAI now provides an authorized, static-only APK analysis endpoint. It does not install, launch, emulate, or execute the uploaded package.
+
+1. Create a program and confirm that you have written authorization to assess the APK.
+2. Upload the APK as the raw request body to `POST /api/v1/apk/analyze?program_id=PROGRAM_ID`.
+3. Send `Content-Type: application/vnd.android.package-archive`, the shared API token header, and a valid analyst/admin session. Optionally send `X-APK-Filename` for the display name.
+4. The endpoint returns a structured JSON report and records an audit event containing only the program ID, APK SHA-256, analysis mode, and finding count.
+
+Example using a local authorized APK:
+
+```bash
+curl --fail-with-body -X POST \
+  -H "X-HunterAI-Token: $HUNTERAI_API_TOKEN" \
+  -H "Authorization: Bearer $HUNTERAI_SESSION" \
+  -H "Content-Type: application/vnd.android.package-archive" \
+  -H "X-APK-Filename: my-app.apk" \
+  --data-binary "@my-app.apk" \
+  "https://YOUR-HUNTERAI-DOMAIN/api/v1/apk/analyze?program_id=1"
+```
+
+The initial analyzer inspects the Android manifest, sensitive permissions, exported components, debuggable/backup/cleartext settings, target SDK, DEX and selected resource strings for credential patterns, WebView bridges, certificate-validation indicators, and weak cryptography indicators. It uses bounded archive size/entry limits, rejects unsafe archive paths, never extracts files, and deliberately redacts possible secret values from results.
+
+**Important limits:** every result is an unverified static signal, not a confirmed vulnerability. This first version does not yet perform dynamic testing, runtime instrumentation, full Java/Kotlin decompilation, native-code reverse engineering, dependency CVE matching, or automated exploit validation. Those require separate controlled modules and explicit human approval. Never upload an APK unless you own it or have permission to assess it.
