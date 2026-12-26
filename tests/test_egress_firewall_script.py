@@ -22,7 +22,7 @@ class EgressFirewallScriptTests(unittest.TestCase):
         self.assertIn("-A HUNTERAI_EGRESS -p tcp -m multiport --dports 80,443 -j ACCEPT", output)
         self.assertIn("-A HUNTERAI_EGRESS -j DROP", output)
         self.assertIn("-I DOCKER-USER 1 -s 172.30.0.3/32 -j HUNTERAI_EGRESS", output)
-        self.assertIn("HunterAI app egress policy applied", output)
+        self.assertIn("Dry run complete; no firewall changes were made.", output)
 
     def test_dry_run_does_not_require_host_firewall_privileges(self):
         result = subprocess.run(
