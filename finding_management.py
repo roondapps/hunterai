@@ -184,3 +184,21 @@ def create_report(finding_id: int, actor: str = "local-operator") -> dict:
         _audit(conn, actor, "report.created", {"finding_id": finding_id, "report_id": report_id})
         conn.commit()
     return {"report_id": report_id, "finding_id": finding_id, "status": "draft", "content": report}
+
+
+
+def delete_finding(finding_id: int, actor: str = "local-operator") -> None:
+    """Delete a finding and its evidence atomically, retaining a metadata-only audit event."""
+    actor = _actor(actor)
+    with get_connection() as conn:
+        finding = conn.execute(
+            "SELECT id, program_id FROM findings WHERE id = ?", (finding_id,)
+        ).fetchone()
+        if finding is None:
+            raise FindingManagementError("Finding not found")
+        conn.execute("DELETE FROM evidence WHERE finding_id = ?", (finding_id,))
+        conn.execute("DELETE FROM findings WHERE id = ?", (finding_id,))
+        _audit(conn, actor, "finding.deleted", {
+            "finding_id": finding_id, "program_id": finding["program_id"]
+        })
+        conn.commit()
