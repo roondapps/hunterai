@@ -294,3 +294,13 @@ When `lookup_osv=true`, HunterAI sends only versioned Maven package URLs and ver
 The report adds an `osv_lookup` object with provider, check timestamp, number of components checked/omitted, advisory IDs, CVE aliases, summaries, dates, and references. Batches are capped at 200 components. Network failures return `status: unavailable`; this must never be interpreted as a clean scan. Large inventories return `status: partial` when components were omitted.
 
 OSV matches remain unverified candidates. Review the exact package identity, affected version ranges, platform reachability, vendor backports, and advisory status before assigning severity or confirming a vulnerability. This lookup is an optional online service and may disclose the package names and versions to OSV.dev; keep it disabled when that disclosure is not acceptable.
+
+
+### DEX code-level static analysis (Phase 13)
+
+APK analysis now attempts Androguard-based parsing of each DEX file within explicit size limits. It inventories DEX string and selected API-reference signals for:
+- WebView universal file URL access, file access, and mixed-content configuration APIs.
+- Mutable PendingIntent indicators.
+- Embedded HTTP URL literals, excluding common local emulator/loopback endpoints.
+
+Each signal is unverified. An API reference or URL string does not prove that the code path is reachable, that a risky setting is enabled, or that traffic is sent. DEX parsing failures are reported per file and do not silently become a clean result. Obfuscation, reflection, native code, dynamic loading, and unsupported DEX structures can still hide behavior.

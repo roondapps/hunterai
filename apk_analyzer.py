@@ -275,6 +275,105 @@ def _inspect_network_security_resources(archive, infos, findings: list[dict[str,
 
 
 
+
+
+def _extract_dex_signals(data: bytes) -> tuple[set[str], set[str]]:
+    """Extract strings and referenced API signatures using Androguard when possible."""
+    from androguard.core.dex import DEX
+
+    dex = DEX(data)
+    strings = {
+        item.get_value()
+        for item in dex.get_strings()
+        if isinstance(item.get_value(), str)
+    }
+    references: set[str] = set()
+    inspected_methods = 0
+    for method in dex.get_methods():
+        inspected_methods += 1
+        if inspected_methods > 100_000:
+            break
+        code = method.get_code()
+        if code is None:
+            continue
+        bytecode = code.get_bc()
+        for instruction in bytecode.get_instructions():
+            output = instruction.get_output()
+            if output and any(token in output for token in (
+                "Landroid/webkit/WebView;",
+                "Landroid/webkit/WebSettings;",
+                "Ljavax/net/ssl/",
+                "Ljava/security/",
+                "Landroid/app/PendingIntent;",
+            )):
+                references.add(output[:500])
+    return strings, references
+
+
+def _inspect_dex_security(data: bytes, path: str, findings: list[dict[str, Any]]) -> dict[str, Any]:
+    if len(data) > 32 * 1024 * 1024:
+        return {"parsed": False, "reason": "dex_file_over_limit", "string_count": 0, "reference_count": 0}
+    try:
+        strings, references = _extract_dex_signals(data)
+    except Exception:
+        return {"parsed": False, "reason": "dex_parser_unavailable_or_unsupported", "string_count": 0, "reference_count": 0}
+
+    all_text = "\n".join(strings | references)
+    rules = [
+        (
+            "APK-DEX-001", "WebView universal file URL access API referenced", "high",
+            ("setAllowUniversalAccessFromFileURLs",),
+            "DEX references an API that can grant file-loaded WebView content broad origin access. Actual risk depends on whether it is enabled and what content is loaded.",
+            "Keep universal access from file URLs disabled; restrict WebView content to trusted origins and avoid mixing untrusted content with local files.",
+        ),
+        (
+            "APK-DEX-002", "WebView file access API referenced", "medium",
+            ("setAllowFileAccess",),
+            "DEX references WebView file access configuration. This is not proof that access is enabled.",
+            "Disable file access when unnecessary and validate all WebView navigation and local content boundaries.",
+        ),
+        (
+            "APK-DEX-003", "WebView mixed-content configuration referenced", "medium",
+            ("setMixedContentMode",),
+            "DEX references WebView mixed-content configuration. Allowing insecure content in an HTTPS page can expose users to interception.",
+            "Use the strictest mixed-content mode compatible with the application and avoid loading HTTP resources.",
+        ),
+        (
+            "APK-DEX-004", "PendingIntent mutability configuration requires review", "low",
+            ("PendingIntent", "FLAG_MUTABLE"),
+            "DEX references mutable PendingIntent configuration. Mutability can be required for legitimate platform features but should be narrowly scoped.",
+            "Prefer immutable PendingIntents and use mutable ones only when a documented platform integration requires it.",
+        ),
+    ]
+    for rule_id, title, severity, tokens, description, remediation in rules:
+        if all(token in all_text for token in tokens):
+            findings.append(_finding(
+                rule_id, title, severity, "low", description, remediation,
+                [path], [f"api_indicator={','.join(tokens)}"],
+            ))
+
+    cleartext_urls = sorted({
+        value[:240] for value in strings
+        if value.lower().startswith("http://")
+        and not value.lower().startswith(("http://localhost", "http://127.0.0.1", "http://10.0.2.2"))
+    })
+    if cleartext_urls:
+        findings.append(_finding(
+            "APK-DEX-005", "HTTP URL literals found in DEX strings", "medium", "low",
+            "One or more HTTP URL literals were found in DEX string data. They may be test endpoints, documentation, or intentionally insecure services; actual network use is not proven.",
+            "Review each endpoint and migrate production traffic to HTTPS. Confirm whether these strings are reachable in release code.",
+            [path], [f"http_url_count={len(cleartext_urls)}"],
+        ))
+
+    return {
+        "parsed": True,
+        "reason": None,
+        "string_count": len(strings),
+        "reference_count": len(references),
+        "http_url_literal_count": len(cleartext_urls),
+    }
+
+
 def _parse_java_properties(data: bytes) -> dict[str, str]:
     """Parse the small, UTF-8/Latin-1 subset used by Maven pom.properties."""
     result: dict[str, str] = {}
@@ -394,6 +493,8 @@ def analyze_apk_bytes(payload: bytes, filename: str = "uploaded.apk") -> dict[st
     dex_files: list[str] = []
     secret_file_hits: dict[str, list[str]] = {}
     code_signals: dict[str, list[str]] = {}
+    dex_analysis: list[dict[str, Any]] = []
+    dex_total_bytes = 0
     total_uncompressed = 0
 
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
@@ -441,6 +542,12 @@ def analyze_apk_bytes(payload: bytes, filename: str = "uploaded.apk") -> dict[st
             if not (path.endswith(".dex") or path.startswith(("assets/", "res/raw/", "lib/")) or path.endswith((".xml", ".json", ".properties"))):
                 continue
             data = archive.read(path)
+            if re.fullmatch(r"classes(?:\d+)?\.dex", path) and dex_total_bytes + len(data) <= 64 * 1024 * 1024:
+                dex_total_bytes += len(data)
+                dex_analysis.append({
+                    "file": path,
+                    **_inspect_dex_security(data, path, findings),
+                })
             for label, pattern in SECRET_PATTERNS:
                 if pattern.search(data):
                     secret_file_hits.setdefault(label, []).append(path)
@@ -506,6 +613,7 @@ def analyze_apk_bytes(payload: bytes, filename: str = "uploaded.apk") -> dict[st
             "entry_count": len(file_names),
             "dex_files": sorted(dex_files),
             "native_libraries": sorted(name for name in file_names if name.startswith("lib/") and name.endswith(".so")),
+            "dex_analysis": dex_analysis,
             "dependency_inventory": {
                 "component_count": len(sbom["components"]),
                 "identified_components": len([item for item in sbom["components"] if item["type"] == "library"]),
@@ -528,6 +636,7 @@ def analyze_apk_bytes(payload: bytes, filename: str = "uploaded.apk") -> dict[st
             "No APK installation, execution, dynamic instrumentation, or network traffic testing was performed.",
             "Native libraries and obfuscated code may require specialized reverse engineering.",
             "The SBOM only includes dependency metadata embedded in the APK; dependencies without retained metadata may be missed.",
+            "DEX code analysis depends on successful Androguard parsing; unsupported or obfuscated code can be missed.",
             "CVE matching is not performed by the offline SBOM inventory; use a trusted vulnerability database as a separate, reviewed step.",
             "A human reviewer must validate each signal before marking a vulnerability confirmed.",
         ],
