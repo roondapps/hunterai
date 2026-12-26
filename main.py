@@ -39,7 +39,7 @@ from scope_policy import ScopePolicy
 from asset_inventory import AssetInventoryError, add_asset, list_assets, delete_asset
 from finding_management import (
     FindingManagementError, create_finding, list_findings,
-    update_verification, add_evidence, list_evidence, create_report,
+    update_verification, add_evidence, list_evidence, create_report,\n    delete_finding as delete_managed_finding,
 )
 from agent_lifecycle import (
     AgentLifecycleError, create_agent_task, decide_approval,
@@ -139,7 +139,7 @@ class ProgramInput(BaseModel):
     authorization_confirmed: bool = False
 
 class StatusUpdate(BaseModel):
-    status: str
+    status: str = Field(min_length=1, max_length=30)
 
 class ChatInput(BaseModel):
     message: str
@@ -162,18 +162,15 @@ class FindingInput(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(min_length=1, max_length=20000)
     severity: str = Field(default="unverified", max_length=30)
-    actor: str = Field(default="local-operator", max_length=120)
 
 
 class FindingVerificationInput(BaseModel):
     status: str = Field(min_length=1, max_length=30)
-    actor: str = Field(default="local-operator", max_length=120)
 
 
 class EvidenceInput(BaseModel):
     evidence_type: str = Field(min_length=1, max_length=30)
     content: str = Field(min_length=1, max_length=20000)
-    actor: str = Field(default="local-operator", max_length=120)
 
 
 @app.post("/api/v1/auth/login")
@@ -830,26 +827,21 @@ def chat_with_ai(chat: ChatInput):
         raise HTTPException(503, detail=str(exc))
 
 @app.put("/api/v1/findings/{finding_id}/status")
-def update_finding_status(finding_id: int, data: StatusUpdate):
-    with get_connection() as conn:
-        conn.execute(
-            "UPDATE findings SET verification_status = ? WHERE id = ?", 
-            (data.status, finding_id)
-        )
-        conn.commit()
-    return {"message": "Status updated successfully"}
+def update_finding_status(finding_id: int, data: StatusUpdate, request: Request):
+    try:
+        updated = update_verification(finding_id, data.status, request.state.user["username"])
+        return {"message": "Status updated successfully", "finding": updated}
+    except FindingManagementError as exc:
+        message = str(exc)
+        raise HTTPException(404 if "not found" in message.lower() else 422, detail=message)
 
 @app.delete("/api/v1/findings/{finding_id}")
-def delete_finding(finding_id: int):
-    with get_connection() as conn:
-        conn.execute("DELETE FROM evidence WHERE finding_id = ?", (finding_id,))
-        conn.execute("DELETE FROM findings WHERE id = ?", (finding_id,))
-        conn.commit()
-    return {"message": "Finding deleted"}
-
-class EvidenceInput(BaseModel):
-    evidence_type: str
-    content: str
+def delete_finding(finding_id: int, request: Request):
+    try:
+        delete_managed_finding(finding_id, request.state.user["username"])
+        return {"message": "Finding deleted"}
+    except FindingManagementError as exc:
+        raise HTTPException(404 if "not found" in str(exc).lower() else 422, detail=str(exc))
 
 @app.get("/api/v1/findings/{finding_id}")
 def get_finding(finding_id: int):
@@ -861,19 +853,22 @@ def get_finding(finding_id: int):
 
 @app.get("/api/v1/findings/{finding_id}/evidence")
 def get_evidences(finding_id: int):
-    with get_connection() as conn:
-        rows = conn.execute("SELECT * FROM evidence WHERE finding_id = ?", (finding_id,)).fetchall()
-    return {"total": len(rows), "evidences": [dict(r) for r in rows]}
+    try:
+        rows = list_evidence(finding_id)
+        return {"total": len(rows), "evidences": rows}
+    except FindingManagementError as exc:
+        raise HTTPException(404 if "not found" in str(exc).lower() else 422, detail=str(exc))
 
-@app.post("/api/v1/findings/{finding_id}/evidence")
-def add_evidence(finding_id: int, data: EvidenceInput):
-    with get_connection() as conn:
-        conn.execute(
-            "INSERT INTO evidence (finding_id, evidence_type, content) VALUES (?, ?, ?)",
-            (finding_id, data.evidence_type, data.content)
+@app.post("/api/v1/findings/{finding_id}/evidence", status_code=201)
+def add_finding_evidence(finding_id: int, data: EvidenceInput, request: Request):
+    try:
+        evidence = add_evidence(
+            finding_id, data.evidence_type, data.content, request.state.user["username"]
         )
-        conn.commit()
-    return {"message": "Evidence added"}
+        return {"message": "Evidence added", "evidence": evidence}
+    except FindingManagementError as exc:
+        message = str(exc)
+        raise HTTPException(404 if "not found" in message.lower() else 422, detail=message)
 
 @app.get("/api/v1/programs/{program_id}/scans")
 def get_program_scans(program_id: int):
