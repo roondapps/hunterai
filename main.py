@@ -20,6 +20,7 @@ from auth_sessions import create_session, resolve_session, revoke_session
 from auth_policy import permission_allowed
 from rbac import RBACError, authenticate_user, create_user, set_user_active
 from login_rate_limit import is_login_blocked, record_login_failure, clear_login_failures
+from security_audit import record_auth_event
 
 # Load the shared API token before middleware evaluates the first request.
 load_dotenv(Path(__file__).parent / ".env", override=True)
@@ -180,12 +181,14 @@ def login(data: LoginInput, request: Request):
     user = authenticate_user(data.username, data.password)
     if user is None:
         record_login_failure(data.username, client_host)
+        record_auth_event("auth.login_failed", data.username, client_host)
         raise HTTPException(401, detail="Invalid username or password")
     clear_login_failures(data.username, client_host)
     try:
         session = create_session(user["id"])
     except Exception:
         raise HTTPException(503, detail="Unable to create user session")
+    record_auth_event("auth.login_succeeded", data.username, client_host)
     return {"user": user, **session}
 
 @app.post("/api/v1/auth/logout")
