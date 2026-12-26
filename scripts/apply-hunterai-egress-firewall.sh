@@ -6,12 +6,17 @@ set -euo pipefail
 APP_IPV4="172.30.0.3"
 APP_SUBNET="172.30.0.0/24"
 CHAIN="HUNTERAI_EGRESS"
-IPTABLES_BIN="\${IPTABLES_BIN:-iptables}"
+IPTABLES_BIN="iptables"
 DRY_RUN=0
 
-if [[ "\${1:-}" == "--dry-run" ]]; then
-  DRY_RUN=1
-elif [[ $# -ne 0 ]]; then
+if (( $# == 1 )); then
+  if [[ "$1" == "--dry-run" ]]; then
+    DRY_RUN=1
+  else
+    echo "Usage: $0 [--dry-run]" >&2
+    exit 2
+  fi
+elif (( $# != 0 )); then
   echo "Usage: $0 [--dry-run]" >&2
   exit 2
 fi
@@ -19,14 +24,14 @@ fi
 run_iptables() {
   if [[ "$DRY_RUN" -eq 1 ]]; then
     printf '%q ' "$IPTABLES_BIN" "$@"
-    printf '\\n'
+    printf '\n'
   else
     "$IPTABLES_BIN" "$@"
   fi
 }
 
 if [[ "$DRY_RUN" -eq 0 ]]; then
-  if [[ "\${EUID}" -ne 0 ]]; then
+  if [[ "$EUID" -ne 0 ]]; then
     echo "Run this script as root (for example, sudo $0)." >&2
     exit 1
   fi
@@ -49,22 +54,22 @@ run_iptables -F "$CHAIN"
 run_iptables -A "$CHAIN" -d "$APP_SUBNET" -j ACCEPT
 run_iptables -A "$CHAIN" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 
-for cidr in \\
-  0.0.0.0/8 \\
-  10.0.0.0/8 \\
-  100.64.0.0/10 \\
-  127.0.0.0/8 \\
-  169.254.0.0/16 \\
-  172.16.0.0/12 \\
-  192.0.0.0/24 \\
-  192.0.2.0/24 \\
-  192.88.99.0/24 \\
-  192.168.0.0/16 \\
-  198.18.0.0/15 \\
-  198.51.100.0/24 \\
-  203.0.113.0/24 \\
-  224.0.0.0/4 \\
-  240.0.0.0/4 \\
+for cidr in \
+  0.0.0.0/8 \
+  10.0.0.0/8 \
+  100.64.0.0/10 \
+  127.0.0.0/8 \
+  169.254.0.0/16 \
+  172.16.0.0/12 \
+  192.0.0.0/24 \
+  192.0.2.0/24 \
+  192.88.99.0/24 \
+  192.168.0.0/16 \
+  198.18.0.0/15 \
+  198.51.100.0/24 \
+  203.0.113.0/24 \
+  224.0.0.0/4 \
+  240.0.0.0/4 \
   255.255.255.255/32
 do
   run_iptables -A "$CHAIN" -d "$cidr" -j DROP
@@ -84,5 +89,5 @@ fi
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "Dry run complete; no firewall changes were made."
 else
-  echo "HunterAI app egress policy applied to \${APP_IPV4}."
+  echo "HunterAI app egress policy applied to $APP_IPV4."
 fi
