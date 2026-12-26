@@ -159,6 +159,7 @@ docker compose start app
 - Schedule the backup command daily using the host's scheduler (for example, cron). The named backup volume is still on the same server: copy backups regularly to a separate, access-controlled location and encrypt them in transit and at rest. Test restore procedures periodically. The backup may contain sensitive security evidence and account data; protect it like production data. Never commit database or backup files.
 - Apply OS and Docker security updates, monitor authentication failures and service logs, and review firewall rules.
 - The `/health` endpoint performs a database readiness check and returns HTTP 503 when SQLite is unavailable; it does not expose internal exception details. Docker uses this endpoint to gate container health.
+- Administrators can query `GET /api/v1/admin/operational-status` for SQLite quick-check integrity, required-table presence, aggregate record counts, and the last-24-hour login-event count. The endpoint requires an admin session and never returns usernames, IP addresses, tokens, evidence, or raw audit records.
 - This template is a deployment baseline, not a completed security certification. Perform a deployment-specific review, backup/restore drill, and incident-response plan before production use.
 
 ## Tests
@@ -185,4 +186,5 @@ Copy `.env.example` to `.env`. Never commit API keys, tokens, database files, or
 10. Persistent runtime AI provider configuration for read-only Docker deployments (**merged; CI passed**).
 11. Verified SQLite backup/restore utility, isolated maintenance services, and retention controls (**merged; CI passed**).
 12. Privacy-conscious authentication audit events for successful and failed logins (**merged; CI passed**).
-13. Remaining production work: encrypted off-host backup automation, secret-manager integration, monitoring/alerting, and deployment-specific security review.
+13. Read-only, admin-only operational diagnostics with SQLite integrity checks, schema checks, aggregate counts, and privacy-safe authentication activity (**in review**).
+14. Remaining production work: encrypted off-host backup automation, secret-manager integration, external monitoring/alerting, and deployment-specific security review.

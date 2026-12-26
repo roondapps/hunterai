@@ -21,6 +21,7 @@ from auth_policy import permission_allowed
 from rbac import RBACError, authenticate_user, create_user, set_user_active
 from login_rate_limit import is_login_blocked, record_login_failure, clear_login_failures
 from security_audit import record_auth_event
+from operational_status import get_operational_status, OperationalStatusError
 
 # Load the shared API token before middleware evaluates the first request.
 load_dotenv(Path(__file__).parent / ".env", override=True)
@@ -320,6 +321,15 @@ def health():
         # Keep internal database details out of unauthenticated health responses.
         raise HTTPException(status_code=503, detail="Database unavailable")
     return {"status": "healthy", "checks": {"database": "ok"}}
+
+@app.get("/api/v1/admin/operational-status")
+def admin_operational_status():
+    """Return aggregate service diagnostics to administrators only."""
+    try:
+        return get_operational_status()
+    except OperationalStatusError:
+        raise HTTPException(503, detail="Operational diagnostics unavailable")
+
 
 @app.post("/api/v1/programs")
 def create_program(program: ProgramInput):
