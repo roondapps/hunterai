@@ -1,3 +1,4 @@
+import json
 import sqlite3
 
 import pytest
@@ -7,6 +8,7 @@ import auth_sessions
 import login_rate_limit
 import main
 import rbac
+import security_audit
 
 
 @pytest.fixture
@@ -29,7 +31,7 @@ def client(monkeypatch):
             action TEXT NOT NULL, details TEXT
         );
     """)
-    for module in (main, auth_sessions, login_rate_limit, rbac):
+    for module in (main, auth_sessions, login_rate_limit, rbac, security_audit):
         monkeypatch.setattr(module, "get_connection", lambda: conn)
     monkeypatch.setenv("HUNTERAI_API_TOKEN", "test-shared-token")
     monkeypatch.setattr(main, "chat_with_provider", lambda message: {"reply": "ok"})
@@ -76,3 +78,37 @@ def test_cors_preflight_is_handled_before_authentication(client):
     )
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+
+
+def test_login_success_and_failure_are_audited_without_raw_identifiers(client):
+    http, conn = client
+    rbac.create_user("audit-user", "secure-password-123", "analyst")
+    headers = {"X-HunterAI-Token": "test-shared-token"}
+
+    failed = http.post(
+        "/api/v1/auth/login",
+        json={"username": "audit-user", "password": "wrong-password"},
+        headers=headers,
+    )
+    assert failed.status_code == 401
+
+    succeeded = http.post(
+        "/api/v1/auth/login",
+        json={"username": "audit-user", "password": "secure-password-123"},
+        headers=headers,
+    )
+    assert succeeded.status_code == 200
+
+    rows = conn.execute(
+        "SELECT action, details FROM audit_logs ORDER BY id"
+    ).fetchall()
+    assert [row["action"] for row in rows] == [
+        "auth.login_failed", "auth.login_succeeded"
+    ]
+    for row in rows:
+        details = json.loads(row["details"])
+        assert details["username_fingerprint"]
+        assert details["client_fingerprint"]
+        assert "audit-user" not in row["details"]
+        assert "test-shared-token" not in row["details"]
+        assert succeeded.json()["access_token"] not in row["details"]
