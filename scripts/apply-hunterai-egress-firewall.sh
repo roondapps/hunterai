@@ -81,4 +81,8 @@ else
   fi
 fi
 
-echo "HunterAI app egress policy applied to \${APP_IPV4}."
+if [[ "$DRY_RUN" -eq 1 ]]; then
+  echo "Dry run complete; no firewall changes were made."
+else
+  echo "HunterAI app egress policy applied to \${APP_IPV4}."
+fi
