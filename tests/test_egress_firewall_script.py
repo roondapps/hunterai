@@ -1,0 +1,85 @@
+import subprocess
+import unittest
+from pathlib import Path
+
+
+SCRIPT = (
+    Path(__file__).resolve().parents[1]
+    / "scripts"
+    / "apply-hunterai-egress-firewall.sh"
+)
+
+
+class EgressFirewallScriptTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.result = subprocess.run(
+            ["bash", str(SCRIPT), "--dry-run"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        cls.lines = cls.result.stdout.splitlines()
+
+    def test_denies_private_and_reserved_destinations(self):
+        output = "\n".join(self.lines)
+        for cidr in (
+            "0.0.0.0/8",
+            "10.0.0.0/8",
+            "100.64.0.0/10",
+            "127.0.0.0/8",
+            "169.254.0.0/16",
+            "172.16.0.0/12",
+            "192.168.0.0/16",
+            "224.0.0.0/4",
+            "240.0.0.0/4",
+        ):
+            self.assertIn(
+                f"-A HUNTERAI_EGRESS -d {cidr} -j DROP",
+                output,
+            )
+
+    def test_does_not_allow_compose_subnet_as_an_egress_exception(self):
+        output = "\n".join(self.lines)
+        self.assertNotIn(
+            "-A HUNTERAI_EGRESS -d 172.30.0.0/24 -j ACCEPT",
+            output,
+        )
+        self.assertIn(
+            "-A HUNTERAI_EGRESS -d 172.16.0.0/12 -j DROP",
+            output,
+        )
+
+    def test_allows_established_and_public_web_only_then_default_denies(self):
+        output = "\n".join(self.lines)
+        self.assertIn(
+            "-A HUNTERAI_EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
+            output,
+        )
+        self.assertIn(
+            "-A HUNTERAI_EGRESS -p tcp -m multiport --dports 80,443 -j ACCEPT",
+            output,
+        )
+        self.assertIn("-A HUNTERAI_EGRESS -j DROP", output)
+        self.assertIn(
+            "-I DOCKER-USER 1 -s 172.30.0.3/32 -j HUNTERAI_EGRESS",
+            output,
+        )
+        self.assertIn("Dry run complete; no firewall changes were made.", output)
+
+    def test_dry_run_is_non_mutating_and_does_not_need_root(self):
+        self.assertTrue(self.lines[0].startswith("iptables -N HUNTERAI_EGRESS"))
+        self.assertIn("Dry run complete; no firewall changes were made.", self.result.stdout)
+
+    def test_unknown_argument_fails(self):
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "--apply-now"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Usage:", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
