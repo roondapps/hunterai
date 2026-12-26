@@ -521,8 +521,8 @@ def perform_scan(program_id: int, scan_job_id: int):
                         and policy.is_allowed_url(link) and link not in visited
                     ):
                         queue.append((link, depth + 1))
-            except requests.RequestException as exc:
-                add_log(f"[-] Crawler tidak dapat mengambil {current_url}: {exc}")
+            except (requests.RequestException, UnsafeTargetError) as exc:
+                add_log(f"[-] Crawler memblokir atau gagal mengambil {current_url}: {exc}")
         return list(visited)
 
     try:
@@ -638,6 +638,11 @@ def perform_scan(program_id: int, scan_job_id: int):
                     [base_url] + discovered_paths + visited_urls[:5]
                 )
                 for target_url in targets_to_assess:
+                    try:
+                        resolve_public_target(target_url)
+                    except UnsafeTargetError as exc:
+                        add_log(f"[-] Target diblokir sebelum scanner dijalankan: {exc}")
+                        continue
                     add_log(f"[*] Assessment terotorisasi: {target_url}")
                     # Low-impact HTTP response review: one in-scope GET, no redirects,
                     # no exploit payloads, and no response body is downloaded.
