@@ -89,3 +89,28 @@ def test_findings_can_be_filtered(db):
     fm.update_verification(item["id"], "needs_review")
     assert len(fm.list_findings(1, "needs_review")) == 1
     assert len(fm.list_evidence(item["id"])) == 0
+
+
+
+def test_delete_finding_removes_evidence_and_audits_metadata_only(db):
+    item = fm.create_finding(1, "Finding", "Description")
+    fm.add_evidence(item["id"], "log", "sensitive evidence body")
+    fm.delete_finding(item["id"], "deleter")
+    assert db.execute("SELECT COUNT(*) FROM findings WHERE id = ?", (item["id"],)).fetchone()[0] == 0
+    assert db.execute("SELECT COUNT(*) FROM evidence WHERE finding_id = ?", (item["id"],)).fetchone()[0] == 0
+    audit = db.execute("SELECT actor, action, details FROM audit_logs ORDER BY id DESC LIMIT 1").fetchone()
+    assert audit["actor"] == "deleter"
+    assert audit["action"] == "finding.deleted"
+    assert "sensitive evidence body" not in audit["details"]
+
+
+def test_delete_missing_finding_is_rejected(db):
+    with pytest.raises(fm.FindingManagementError, match="not found"):
+        fm.delete_finding(999, "deleter")
+
+
+def test_update_verification_rejects_invalid_status_and_missing_finding(db):
+    with pytest.raises(fm.FindingManagementError, match="Invalid"):
+        fm.update_verification(1, "closed")
+    with pytest.raises(fm.FindingManagementError, match="not found"):
+        fm.update_verification(999, "confirmed")
