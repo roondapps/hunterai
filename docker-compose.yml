@@ -37,6 +37,39 @@ services:
       retries: 3
       start_period: 20s
 
+  offsite-backup:
+    image: hunterai:local
+    profiles: ["maintenance"]
+    depends_on:
+      app:
+        condition: service_healthy
+    entrypoint: ["python", "offsite_backup.py"]
+    environment:
+      HUNTERAI_DB_PATH: /data/hunterai.db
+      HUNTERAI_BACKUP_DIR: /backups
+      HUNTERAI_ENCRYPTED_BACKUP_DIR: /backups/encrypted
+      HUNTERAI_BACKUP_RETENTION_DAYS: ${HUNTERAI_BACKUP_RETENTION_DAYS:-14}
+      HUNTERAI_BACKUP_ENCRYPTION_KEY: ${HUNTERAI_BACKUP_ENCRYPTION_KEY:-}
+      HUNTERAI_S3_BUCKET: ${HUNTERAI_S3_BUCKET:-}
+      HUNTERAI_S3_PREFIX: ${HUNTERAI_S3_PREFIX:-hunterai}
+      HUNTERAI_S3_ENDPOINT_URL: ${HUNTERAI_S3_ENDPOINT_URL:-}
+      HUNTERAI_S3_REGION: ${HUNTERAI_S3_REGION:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-}
+    volumes:
+      - hunterai_data:/data:ro
+      - hunterai_backups:/backups
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - private
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -63,6 +96,7 @@ volumes:
   hunterai_data:
   caddy_data:
   caddy_config:
+  hunterai_backups:
 
 networks:
   private:

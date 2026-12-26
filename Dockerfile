@@ -18,7 +18,7 @@ ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends libcurl4 ca-certificates     && rm -rf /var/lib/apt/lists/*     && groupadd --system --gid 10001 hunterai     && useradd --system --uid 10001 --gid hunterai --home-dir /app hunterai     && mkdir -p /data     && chown hunterai:hunterai /data
+RUN apt-get update && apt-get install -y --no-install-recommends libcurl4 ca-certificates     && rm -rf /var/lib/apt/lists/*     && groupadd --system --gid 10001 hunterai     && useradd --system --uid 10001 --gid hunterai --home-dir /app hunterai     && mkdir -p /data /backups     && chown hunterai:hunterai /data /backups
 
 COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder --chown=hunterai:hunterai /build /app
