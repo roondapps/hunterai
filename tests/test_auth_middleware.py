@@ -83,6 +83,7 @@ def test_cors_preflight_is_handled_before_authentication(client):
 def test_login_success_and_failure_are_audited_without_raw_identifiers(client):
     http, conn = client
     rbac.create_user("audit-user", "secure-password-123", "analyst")
+    conn.execute("DELETE FROM audit_logs")
     headers = {"X-HunterAI-Token": "test-shared-token"}
 
     failed = http.post(
