@@ -309,7 +309,14 @@ def home():
 
 @app.get("/health")
 def health():
-    return {"status": "healthy"}
+    """Readiness probe: report healthy only when the SQLite store is reachable."""
+    try:
+        with get_connection() as conn:
+            conn.execute("SELECT 1").fetchone()
+    except Exception:
+        # Keep internal database details out of unauthenticated health responses.
+        raise HTTPException(status_code=503, detail="Database unavailable")
+    return {"status": "healthy", "checks": {"database": "ok"}}
 
 @app.post("/api/v1/programs")
 def create_program(program: ProgramInput):
