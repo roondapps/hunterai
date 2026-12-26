@@ -174,3 +174,52 @@ def test_apk_sbom_ignores_incomplete_metadata_and_never_exports_unrelated_proper
     assert components[0]["name"] == "unsafe"
     assert "must-not-appear" not in str(report["sbom"])
     assert "password" not in str(report["sbom"])
+
+
+
+def test_dex_analysis_detects_webview_api_and_http_literals_without_claiming_runtime_use(monkeypatch):
+    import apk_analyzer
+
+    def fake_extract(data):
+        return {
+            "setAllowUniversalAccessFromFileURLs",
+            "setAllowFileAccess",
+            "setMixedContentMode",
+            "PendingIntent",
+            "FLAG_MUTABLE",
+            "http://api.example.test/v1",
+        }, {
+            "Landroid/webkit/WebView;->setAllowFileAccess",
+            "Landroid/webkit/WebSettings;->setMixedContentMode",
+        }
+
+    monkeypatch.setattr(apk_analyzer, "_extract_dex_signals", fake_extract)
+    manifest = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+      package="com.example.dex">
+      <uses-sdk android:targetSdkVersion="35" />
+      <application />
+    </manifest>"""
+    report = analyze_apk_bytes(make_apk(manifest, dex=b"DEX-placeholder"))
+
+    rules = {item["rule_id"] for item in report["findings"]}
+    assert {"APK-DEX-001", "APK-DEX-002", "APK-DEX-003", "APK-DEX-004", "APK-DEX-005"} <= rules
+    assert report["archive"]["dex_analysis"][0]["parsed"] is True
+    assert report["archive"]["dex_analysis"][0]["http_url_literal_count"] == 1
+    assert all(item["verification_status"] == "unverified" for item in report["findings"] if item["rule_id"].startswith("APK-DEX-"))
+
+
+def test_dex_analysis_is_bounded_and_reports_parser_unavailable(monkeypatch):
+    import apk_analyzer
+
+    def fail_extract(data):
+        raise RuntimeError("parser failure")
+
+    monkeypatch.setattr(apk_analyzer, "_extract_dex_signals", fail_extract)
+    manifest = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+      package="com.example.dex">
+      <application />
+    </manifest>"""
+    report = analyze_apk_bytes(make_apk(manifest, dex=b"DEX-placeholder"))
+
+    assert report["archive"]["dex_analysis"][0]["parsed"] is False
+    assert report["archive"]["dex_analysis"][0]["reason"] == "dex_parser_unavailable_or_unsupported"
