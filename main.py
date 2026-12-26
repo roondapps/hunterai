@@ -337,6 +337,8 @@ def admin_operational_status():
 @app.post("/api/v1/apk/analyze")
 async def analyze_android_apk(program_id: int, request: Request):
     """Analyze an uploaded APK statically; never installs or executes the package."""
+    if getattr(request.state, "user", None) is None:
+        raise HTTPException(401, detail="A valid user session is required for APK analysis")
     if program_id <= 0:
         raise HTTPException(422, detail="program_id must be positive")
     content_length = request.headers.get("content-length")
