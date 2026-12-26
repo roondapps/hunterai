@@ -45,17 +45,17 @@ class EgressFirewallCheckTests(unittest.TestCase):
             temp = Path(directory)
             fake_iptables = temp / "iptables"
             rules_file = temp / "rules.txt"
-            rules_file.write_text("\\n".join(rules) + "\\n", encoding="utf-8")
+            rules_file.write_text("\n".join(rules) + "\n", encoding="utf-8")
             fake_iptables.write_text(
-                "#!/usr/bin/env bash\\n"
-                'if [[ "$1" == "-C" ]]; then\\n'
-                f"  exit {0 if hook_present else 1}\\n"
-                "fi\\n"
-                'if [[ "$1" == "-S" && "$2" == "HUNTERAI_EGRESS" ]]; then\\n'
-                '  cat "$MOCK_RULES_FILE"\\n'
-                "  exit 0\\n"
-                "fi\\n"
-                "exit 2\\n",
+                "#!/usr/bin/env bash\n"
+                'if [[ "$1" == "-C" ]]; then\n'
+                f"  exit {0 if hook_present else 1}\n"
+                "fi\n"
+                'if [[ "$1" == "-S" && "$2" == "HUNTERAI_EGRESS" ]]; then\n'
+                '  cat "$MOCK_RULES_FILE"\n'
+                "  exit 0\n"
+                "fi\n"
+                "exit 2\n",
                 encoding="utf-8",
             )
             fake_iptables.chmod(0o755)
