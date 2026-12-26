@@ -2,6 +2,7 @@
 #include <fstream>
 #include <string>
 #include <vector>
+#include <thread>
 #include <mutex>
 #include <cstdlib>
 #include "curl_safety.hpp"
@@ -81,7 +82,7 @@ int main(int argc, char* argv[]) {
 
     vector<string> paths;
     string line;
-    while (getline(infile, line)) {
+    while (paths.size() < 250 && getline(infile, line)) {
         if (!line.empty() && line.size() <= 256 &&
             line.find("..") == string::npos &&
             line.find('\\') == string::npos &&
@@ -92,7 +93,15 @@ int main(int argc, char* argv[]) {
     }
     cout << "[*] Loaded " << paths.size() << " safe path candidates.\n";
     cout << "[*] Starting bounded GET-only discovery.\n";
-    for (const auto& path : paths) check_path(path);
+    vector<thread> workers;
+    for (const auto& path : paths) {
+        workers.emplace_back(check_path, path);
+        if (workers.size() >= 10) {
+            for (auto& worker : workers) worker.join();
+            workers.clear();
+        }
+    }
+    for (auto& worker : workers) worker.join();
 
     curl_global_cleanup();
     cout << "[*] Deep recon completed. Findings are discovery signals only.\n";
