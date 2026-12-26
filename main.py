@@ -39,7 +39,8 @@ from scope_policy import ScopePolicy
 from asset_inventory import AssetInventoryError, add_asset, list_assets, delete_asset
 from finding_management import (
     FindingManagementError, create_finding, list_findings,
-    update_verification, add_evidence, list_evidence, create_report,\n    delete_finding as delete_managed_finding,
+    update_verification, add_evidence, list_evidence, create_report,
+    delete_finding as delete_managed_finding,
 )
 from agent_lifecycle import (
     AgentLifecycleError, create_agent_task, decide_approval,
