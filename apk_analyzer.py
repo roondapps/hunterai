@@ -132,12 +132,20 @@ def _inspect_manifest(root: ET.Element, findings: list[dict[str, Any]]) -> dict[
             "Review backup rules and exclude credentials, tokens, and sensitive user data; disable backup if it is not required.",
             ["AndroidManifest.xml"],
         ))
-    if _bool_attr(_android_attr(app, "usesCleartextTraffic")):
+    cleartext_setting = _android_attr(app, "usesCleartextTraffic")
+    if _bool_attr(cleartext_setting):
         findings.append(_finding(
             "APK-NET-001", "Cleartext network traffic is permitted", "high", "high",
             "The application manifest explicitly permits cleartext HTTP traffic.",
             "Disable cleartext traffic and use HTTPS with normal certificate validation. Add narrowly scoped exceptions only when essential.",
             ["AndroidManifest.xml"],
+        ))
+    elif cleartext_setting is None and 0 < target_sdk < 28:
+        findings.append(_finding(
+            "APK-NET-002", "Legacy target SDK may permit cleartext traffic by default", "high", "medium",
+            f"The APK targets API level {target_sdk} and does not explicitly disable cleartext traffic. Older target SDK behavior may permit HTTP connections by default.",
+            "Target a current Android API level and explicitly disable cleartext traffic unless a documented exception is required.",
+            ["AndroidManifest.xml"], [f"targetSdkVersion={target_sdk}", "usesCleartextTraffic=not-declared"],
         ))
     if target_sdk and target_sdk < 28:
         findings.append(_finding(
@@ -170,10 +178,22 @@ def _inspect_manifest(root: ET.Element, findings: list[dict[str, Any]]) -> dict[
             name = _android_attr(node, "name", "unnamed") or "unnamed"
             exported = _android_attr(node, "exported")
             permission = _android_attr(node, "permission") or _android_attr(app, "permission")
-            if exported is not None and _bool_attr(exported):
-                components.append({"type": tag, "name": name, "exported": True, "permission_protected": bool(permission)})
+            has_intent_filter = node.find("intent-filter") is not None
+            inferred_exported = (
+                exported is None and has_intent_filter and target_sdk < 31
+                and tag in {"activity", "activity-alias", "service", "receiver"}
+            )
+            provider_default_exported = exported is None and tag == "provider" and 0 < target_sdk <= 16
+            is_exported = _bool_attr(exported) if exported is not None else (inferred_exported or provider_default_exported)
+            if is_exported:
+                components.append({
+                    "type": tag, "name": name, "exported": True,
+                    "permission_protected": bool(permission),
+                    "exported_inferred": exported is None,
+                })
                 if not permission:
-                    unprotected_exported.append(f"{tag}:{name}")
+                    marker = " (inferred)" if exported is None else ""
+                    unprotected_exported.append(f"{tag}:{name}{marker}")
     if unprotected_exported:
         findings.append(_finding(
             "APK-COMP-001", "Exported Android components lack an explicit permission", "high", "medium",
@@ -188,6 +208,68 @@ def _inspect_manifest(root: ET.Element, findings: list[dict[str, Any]]) -> dict[
         "permissions": permissions,
         "exported_components": components,
     }
+
+
+
+
+
+def _parse_resource_xml(data: bytes) -> ET.Element | None:
+    try:
+        return ET.fromstring(data)
+    except ET.ParseError:
+        try:
+            from androguard.core.axml import AXMLPrinter
+            decoded = AXMLPrinter(data).get_xml()
+            if decoded:
+                return ET.fromstring(decoded)
+        except Exception:
+            return None
+    return None
+
+
+def _inspect_network_security_resources(archive, infos, findings: list[dict[str, Any]]) -> list[str]:
+    inspected: list[str] = []
+    for info in infos:
+        path = info.filename
+        if not path.startswith("res/xml/") or not path.endswith(".xml") or info.file_size > 4 * 1024 * 1024:
+            continue
+        root = _parse_resource_xml(archive.read(path))
+        if root is None:
+            continue
+        inspected.append(path)
+        cleartext_domains = []
+        user_ca_paths = []
+        debug_override_paths = []
+        for node in root.iter():
+            if _bool_attr(node.attrib.get("cleartextTrafficPermitted")):
+                domain_nodes = [child.text.strip() for child in node.findall("domain") if child.text and child.text.strip()]
+                cleartext_domains.extend(domain_nodes or ["unspecified domain"])
+            if node.tag == "certificates" and node.attrib.get("src", "").lower() == "user":
+                user_ca_paths.append(path)
+            if node.tag == "debug-overrides":
+                debug_override_paths.append(path)
+        if cleartext_domains:
+            findings.append(_finding(
+                "APK-NET-003", "Network Security Config permits cleartext traffic", "high", "high",
+                "A packaged network security configuration explicitly permits cleartext traffic for one or more configurations.",
+                "Disable cleartext traffic by default and remove domain exceptions unless they are strictly necessary and documented.",
+                [path], [f"domains={','.join(sorted(set(cleartext_domains)))}"],
+            ))
+        if user_ca_paths:
+            findings.append(_finding(
+                "APK-NET-004", "Network Security Config trusts user-installed certificate authorities", "medium", "medium",
+                "The application trusts user-installed certificate authorities in at least one network security configuration. This may allow locally installed interception certificates to be trusted.",
+                "Trust user CAs only when required by a documented enterprise use case; prefer system trust anchors and apply certificate pinning only with a safe rotation strategy.",
+                [path], ["certificate_source=user"],
+            ))
+        if debug_override_paths:
+            findings.append(_finding(
+                "APK-NET-005", "Network Security Config contains debug certificate overrides", "medium", "medium",
+                "The package contains debug-overrides configuration. Confirm that the release artifact is not debuggable and that debug trust anchors cannot be used in production.",
+                "Keep debug trust overrides limited to debug builds and verify release build variants and signing configuration.",
+                [path],
+            ))
+    return inspected
 
 
 def analyze_apk_bytes(payload: bytes, filename: str = "uploaded.apk") -> dict[str, Any]:
@@ -238,6 +320,9 @@ def analyze_apk_bytes(payload: bytes, filename: str = "uploaded.apk") -> dict[st
             manifest_root = _parse_manifest(manifest_bytes, temp.name)
 
         manifest_summary = _inspect_manifest(manifest_root, findings)
+        manifest_summary["network_security_xml"] = _inspect_network_security_resources(
+            archive, infos, findings
+        )
 
         for info in infos:
             path = info.filename
