@@ -269,3 +269,15 @@ The APK analyzer also inspects packaged `res/xml/*.xml` network security resourc
 - Exported activities/services/receivers inferred from intent filters on older target SDKs when the exported attribute is omitted.
 
 These are static configuration signals. A user CA trust anchor or debug override may be intentional in a managed/debug build; confirm the exact release variant and runtime behavior before treating it as a vulnerability.
+
+
+### APK Software Composition Analysis and CycloneDX SBOM (Phase 11)
+
+APK reports now include a CycloneDX 1.5 SBOM generated locally from dependency metadata that is actually embedded in the APK:
+- Maven `META-INF/maven/**/pom.properties` entries with complete group, artifact, and version fields.
+- Version marker files under `META-INF/*.version`.
+- Native `.so` files inventoried by filename and archive path, without guessing package identity or version.
+
+The SBOM is returned in the existing authorized APK analysis JSON response under `sbom`; component counts are summarized under `archive.dependency_inventory`. It is deterministic for a given APK hash and does not upload the APK or dependency metadata to a third party.
+
+**Coverage limitation:** Android build pipelines often strip dependency metadata. Missing metadata does not mean the APK has no third-party dependencies. The SBOM can therefore be incomplete. This phase inventories components; it does not yet claim CVE matches. A later vulnerability-feed integration must match ecosystem, package identity, and affected version ranges, report feed timestamps, and preserve human verification.
