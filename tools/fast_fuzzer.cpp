@@ -2,6 +2,7 @@
 #include <fstream>
 #include <string>
 #include <vector>
+#include <thread>
 #include "curl_safety.hpp"
 
 using namespace std;
@@ -47,13 +48,21 @@ int main(int argc, char* argv[]) {
 
     vector<string> paths;
     string line;
-    while (paths.size() < 10000 && getline(infile, line)) {
+    while (paths.size() < 250 && getline(infile, line)) {
         if (!line.empty()) paths.push_back(line);
     }
 
     curl_global_init(CURL_GLOBAL_DEFAULT);
-    // Sequential requests intentionally cap load on the authorized service.
-    for (const auto& path : paths) check_url(base_url, path);
+    // A fixed worker batch bounds both target load and process resources.
+    vector<thread> workers;
+    for (const auto& path : paths) {
+        workers.emplace_back(check_url, base_url, path);
+        if (workers.size() >= 10) {
+            for (auto& worker : workers) worker.join();
+            workers.clear();
+        }
+    }
+    for (auto& worker : workers) worker.join();
     curl_global_cleanup();
     return 0;
 }
