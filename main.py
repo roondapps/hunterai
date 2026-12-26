@@ -23,6 +23,7 @@ from login_rate_limit import is_login_blocked, record_login_failure, clear_login
 from security_audit import record_auth_event
 from operational_status import get_operational_status, OperationalStatusError
 from apk_analyzer import analyze_apk_bytes, APKAnalysisError
+from web_security_analyzer import analyze_response_headers
 
 # Load the shared API token before middleware evaluates the first request.
 load_dotenv(Path(__file__).parent / ".env", override=True)
@@ -621,6 +622,47 @@ def perform_scan(program_id: int, scan_job_id: int):
                 )
                 for target_url in targets_to_assess:
                     add_log(f"[*] Assessment terotorisasi: {target_url}")
+                    # Low-impact HTTP response review: one in-scope GET, no redirects,
+                    # no exploit payloads, and no response body is downloaded.
+                    try:
+                        with requests.get(
+                            target_url,
+                            timeout=(3, 8),
+                            allow_redirects=False,
+                            stream=True,
+                            headers={
+                                "User-Agent": "HunterAI-Authorized-Research/1.0",
+                                "Origin": "https://hunterai.invalid",
+                            },
+                        ) as response:
+                            raw_headers = getattr(response.raw, "headers", None)
+                            if raw_headers is not None and hasattr(raw_headers, "getlist"):
+                                cookie_headers = raw_headers.getlist("Set-Cookie")
+                            else:
+                                cookie_value = response.headers.get("Set-Cookie", "")
+                                cookie_headers = [cookie_value] if cookie_value else []
+                            web_signals = analyze_response_headers(
+                                target_url, response.status_code, response.headers, cookie_headers
+                            )
+                        for signal in web_signals:
+                            evidence = "; ".join(signal.get("evidence", []))
+                            description = (
+                                f"Severity signal: {signal['severity']}; confidence: {signal['confidence']}. "
+                                f"{signal['description']} Remediation: {signal['remediation']} "
+                                f"Evidence: {evidence}. URL: {target_url}. "
+                                "Unverified configuration signal; human verification required."
+                            )
+                            conn.execute(
+                                """INSERT INTO findings
+                                   (program_id, title, severity, description, verification_status)
+                                   VALUES (?, ?, ?, ?, 'unverified')""",
+                                (program_id, f"Web security signal [{signal['rule_id']}]: {signal['title']}", signal["severity"], description),
+                            )
+                            conn.commit()
+                            add_log(f"[!] Sinyal konfigurasi web disimpan: {signal['rule_id']}.")
+                    except requests.RequestException:
+                        add_log("[-] Pemeriksaan header HTTP tidak tersedia untuk target ini.")
+
                     try:
                         result = subprocess.run(
                             ["./tools/cpp_web_fuzzer", target_url],
