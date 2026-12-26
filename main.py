@@ -151,12 +151,10 @@ class ScanJobInput(BaseModel):
 class AgentTaskInput(BaseModel):
     program_id: int = Field(gt=0)
     task_type: str = Field(min_length=1, max_length=80)
-    actor: str = Field(default="local-operator", max_length=120)
 
 
 class ApprovalDecisionInput(BaseModel):
     decision: str = Field(min_length=1, max_length=20)
-    actor: str = Field(default="local-operator", max_length=120)
 
 
 class FindingInput(BaseModel):
@@ -231,9 +229,9 @@ def change_user_active(user_id: int, data: UserActiveInput, request: Request):
     return {"message": "User status updated", "user_id": user_id, "is_active": data.is_active}
 
 @app.post("/api/v1/agent/tasks", status_code=201)
-def create_agent_task_route(data: AgentTaskInput):
+def create_agent_task_route(data: AgentTaskInput, request: Request):
     try:
-        return create_agent_task(data.program_id, data.task_type, data.actor)
+        return create_agent_task(data.program_id, data.task_type, request.state.user["username"])
     except AgentLifecycleError as exc:
         message = str(exc)
         status_code = 404 if message == "Program not found" else 403 if "authorization" in message.lower() or "scope" in message.lower() else 422
@@ -255,9 +253,9 @@ def get_agent_approvals(status: str | None = None):
 
 
 @app.post("/api/v1/agent/approvals/{approval_id}/decision")
-def decide_agent_approval(approval_id: int, data: ApprovalDecisionInput):
+def decide_agent_approval(approval_id: int, data: ApprovalDecisionInput, request: Request):
     try:
-        return decide_approval(approval_id, data.decision, data.actor)
+        return decide_approval(approval_id, data.decision, request.state.user["username"])
     except AgentLifecycleError as exc:
         message = str(exc)
         status_code = 404 if message == "Approval not found" else 409 if "already" in message.lower() else 422
@@ -275,15 +273,15 @@ class AssetInput(BaseModel):
     asset_type: str = Field(default="host", max_length=30)
     discovery_source: str = Field(default="manual", max_length=30)
     notes: str = Field(default="", max_length=2000)
-    actor: str = Field(default="local-operator", max_length=120)
+
 
 
 @app.post("/api/v1/assets", status_code=201)
-def create_asset(data: AssetInput):
+def create_asset(data: AssetInput, request: Request):
     try:
         return add_asset(
             data.program_id, data.asset_url, data.asset_type,
-            data.discovery_source, data.notes, data.actor
+            data.discovery_source, data.notes, request.state.user["username"]
         )
     except AssetInventoryError as exc:
         message = str(exc)
@@ -301,9 +299,9 @@ def get_program_assets(program_id: int, status: str | None = None):
 
 
 @app.delete("/api/v1/assets/{asset_id}")
-def remove_asset(asset_id: int, actor: str = "local-operator"):
+def remove_asset(asset_id: int, request: Request):
     try:
-        if not delete_asset(asset_id, actor):
+        if not delete_asset(asset_id, request.state.user["username"]):
             raise HTTPException(404, "Asset not found")
         return {"message": "Asset deleted"}
     except AssetInventoryError as exc:
