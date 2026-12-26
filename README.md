@@ -162,6 +162,34 @@ docker compose start app
 - Administrators can query `GET /api/v1/admin/operational-status` for SQLite quick-check integrity, required-table presence, aggregate record counts, and the last-24-hour login-event count. The endpoint requires an admin session and never returns usernames, IP addresses, tokens, evidence, or raw audit records.
 - This template is a deployment baseline, not a completed security certification. Perform a deployment-specific review, backup/restore drill, and incident-response plan before production use.
 
+
+### Encrypted off-site backups (Phase 7.10)
+
+The maintenance-only `offsite-backup` service creates a consistent SQLite backup, encrypts it locally with AES-256-GCM (authenticated encryption), and uploads the ciphertext to an S3-compatible object store over TLS. S3 server-side AES-256 encryption is also requested. The database volume is mounted read-only in the maintenance container; only the backup volume is writable. Plaintext and temporary encrypted files are removed after a successful upload. If upload fails, the local backup is retained for recovery.
+
+1. Configure the following values in the private deployment `.env` file (never commit it):
+   - `HUNTERAI_BACKUP_ENCRYPTION_KEY`: a randomly generated 32-byte key encoded as 64 hex characters. Keep a separate secure copy; losing it makes encrypted backups unrecoverable.
+   - `HUNTERAI_S3_BUCKET`, optional `HUNTERAI_S3_PREFIX`, `HUNTERAI_S3_REGION`, and `HUNTERAI_S3_ENDPOINT_URL` for your provider.
+   - `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` with permission to upload only to the designated backup bucket/prefix. Prefer short-lived credentials or an instance role where your hosting platform supports it.
+2. Generate the encryption key on a trusted machine and place it in the secret store, not in Git:
+   ```bash
+   python -c "import secrets; print(secrets.token_hex(32))"
+   ```
+3. Build the current image and run a one-time encrypted off-site backup:
+   ```bash
+   docker compose build app
+   docker compose --profile maintenance run --rm offsite-backup
+   ```
+4. Schedule that command daily using the host scheduler. Monitor its exit status and alert on failures; the repository does not silently claim a scheduled backup until the host scheduler is configured.
+5. For recovery, download the encrypted object from the bucket to a trusted maintenance host, then decrypt it with the same key:
+   ```bash
+   python offsite_backup.py --decrypt ./hunterai-YYYYMMDDTHHMMSSZ.sqlite3.enc ./recovered.sqlite3
+   python backup_restore.py verify --source ./recovered.sqlite3
+   ```
+   Stop the app and use the guarded restore procedure above with the verified plaintext file. Keep the encryption key separately from the backup bucket and test recovery periodically.
+
+The encryption key is not stored in the database, image, repository, or object metadata. The S3 upload uses HTTPS through the provider SDK and requests server-side encryption; confirm your provider's endpoint and bucket policy enforce TLS and encryption at rest. This feature is provider-agnostic at the S3 API level, but actual provider credentials, bucket policy, lifecycle retention, and host scheduling must be configured by the operator. The encrypted backup is not restorable without the key.
+
 ## Tests
 
 ```bash
@@ -187,4 +215,4 @@ Copy `.env.example` to `.env`. Never commit API keys, tokens, database files, or
 11. Verified SQLite backup/restore utility, isolated maintenance services, and retention controls (**merged; CI passed**).
 12. Privacy-conscious authentication audit events for successful and failed logins (**merged; CI passed**).
 13. Read-only, admin-only operational diagnostics with SQLite integrity checks, schema checks, aggregate counts, and privacy-safe authentication activity (**in review**).
-14. Remaining production work: encrypted off-host backup automation, secret-manager integration, external monitoring/alerting, and deployment-specific security review.
+14. Encrypted off-site backup uploader with authenticated encryption and S3-compatible storage (**implemented; configure provider credentials and host schedule before use**).\n15. Remaining production work: secret-manager integration, external monitoring/alerting, and deployment-specific security review.
