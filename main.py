@@ -1,4 +1,5 @@
 import json
+import ipaddress
 import asyncio
 from fpdf import FPDF
 import io
@@ -568,26 +569,34 @@ def perform_scan(program_id: int, scan_job_id: int):
                     add_log(f"[-] Scope tidak valid dan dilewati: {base_url}")
                     continue
                 try:
-                    resolve_public_target(base_url)
+                    resolved_addresses = resolve_public_target(base_url)
                 except UnsafeTargetError as exc:
                     add_log(f"[-] Target diblokir oleh network safety: {exc}")
                     continue
                 add_log(f"[*] Memproses scope: {base_url}")
 
                 if not is_wildcard_root:
-                    add_log(f"[*] Port assessment dimulai untuk {domain}.")
-                    try:
-                        result = subprocess.run(
-                            ["./tools/port_scanner", domain],
-                            capture_output=True, text=True, timeout=60, check=False
-                        )
-                        ports = [value for value in result.stdout.splitlines() if value.strip()]
-                        add_log(
-                            f"[+] Port assessment selesai: {', '.join(ports)}"
-                            if ports else "[-] Tidak ada port standar yang terdeteksi."
-                        )
-                    except (OSError, subprocess.SubprocessError) as exc:
-                        add_log(f"[X] Port assessment gagal: {exc}")
+                    port_scan_ip = next(
+                        (address for address in resolved_addresses
+                         if ipaddress.ip_address(address).version == 4),
+                        None,
+                    )
+                    if port_scan_ip is None:
+                        add_log("[-] Port assessment dilewati: tidak ada alamat IPv4 publik yang tervalidasi.")
+                    else:
+                        add_log(f"[*] Port assessment dimulai untuk alamat IPv4 tervalidasi.")
+                        try:
+                            result = subprocess.run(
+                                ["./tools/port_scanner", port_scan_ip],
+                                capture_output=True, text=True, timeout=90, check=False
+                            )
+                            ports = [value for value in result.stdout.splitlines() if value.strip()]
+                            add_log(
+                                f"[+] Port assessment selesai: {', '.join(ports)}"
+                                if ports else "[-] Tidak ada port standar yang terdeteksi."
+                            )
+                        except (OSError, subprocess.SubprocessError) as exc:
+                            add_log(f"[X] Port assessment gagal: {exc}")
 
                 add_log(f"[*] Passive subdomain discovery untuk {domain}.")
                 allowed_targets = [] if is_wildcard_root else [base_url]
