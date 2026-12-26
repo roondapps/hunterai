@@ -357,3 +357,16 @@ All scanner output remains triage evidence, not proof of exploitability. Only
 explicitly authorized in-scope assets may be assessed, and human verification
 remains required. Network-level egress filtering is still required to mitigate
 DNS rebinding between Python preflight and native client connection.
+
+
+## C++ HTTP safety regression tests (Phase 20)
+
+CI now compiles and runs a standalone C++ test for the shared libcurl response
+callback. The test checks exact-cap acceptance, oversized response rejection,
+incremental overflow handling, multiplication-overflow protection, and empty
+callback input. It performs no network requests and validates the 1 MiB memory
+bound used by the C++ HTTP tools.
+
+These regression tests validate the response-buffer helper only; they do not
+replace integration testing, deployment egress controls, or authorized human
+review of scanner results.
