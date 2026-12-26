@@ -281,3 +281,16 @@ APK reports now include a CycloneDX 1.5 SBOM generated locally from dependency m
 The SBOM is returned in the existing authorized APK analysis JSON response under `sbom`; component counts are summarized under `archive.dependency_inventory`. It is deterministic for a given APK hash and does not upload the APK or dependency metadata to a third party.
 
 **Coverage limitation:** Android build pipelines often strip dependency metadata. Missing metadata does not mean the APK has no third-party dependencies. The SBOM can therefore be incomplete. This phase inventories components; it does not yet claim CVE matches. A later vulnerability-feed integration must match ecosystem, package identity, and affected version ranges, report feed timestamps, and preserve human verification.
+
+
+### Opt-in OSV.dev vulnerability correlation (Phase 12)
+
+The APK analysis endpoint supports an explicit external vulnerability lookup:
+
+`POST /api/v1/apk/analyze?program_id=PROGRAM_ID&lookup_osv=true`
+
+When `lookup_osv=true`, HunterAI sends only versioned Maven package URLs and versions found in the generated SBOM to the public OSV.dev batch query API. The APK file, DEX contents, manifest, secrets, filenames, and app data are not uploaded. The lookup is disabled by default and is skipped when no eligible Maven components were identified.
+
+The report adds an `osv_lookup` object with provider, check timestamp, number of components checked/omitted, advisory IDs, CVE aliases, summaries, dates, and references. Batches are capped at 200 components. Network failures return `status: unavailable`; this must never be interpreted as a clean scan. Large inventories return `status: partial` when components were omitted.
+
+OSV matches remain unverified candidates. Review the exact package identity, affected version ranges, platform reachability, vendor backports, and advisory status before assigning severity or confirming a vulnerability. This lookup is an optional online service and may disclose the package names and versions to OSV.dev; keep it disabled when that disclosure is not acceptable.
