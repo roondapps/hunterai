@@ -138,3 +138,61 @@ def test_operational_diagnostics_are_available_only_to_admin(client, monkeypatch
         "/api/v1/admin/operational-status", headers=_headers(analyst_token)
     )
     assert denied.status_code == 403
+
+def test_agent_task_audit_actor_comes_from_authenticated_session(client, monkeypatch):
+    http, _ = client
+    analyst = rbac.create_user("trusted-analyst", "secure-password-123", "analyst")
+    token = auth_sessions.create_session(analyst["id"])["access_token"]
+    captured = {}
+    def fake_create(program_id, task_type, actor):
+        captured.update(program_id=program_id, task_type=task_type, actor=actor)
+        return {"status": "pending_approval"}
+    monkeypatch.setattr(main, "create_agent_task", fake_create)
+    response = http.post(
+        "/api/v1/agent/tasks",
+        json={"program_id": 1, "task_type": "passive_recon", "actor": "forged-admin"},
+        headers=_headers(token),
+    )
+    assert response.status_code == 201
+    assert captured["actor"] == "trusted-analyst"
+
+
+def test_approval_audit_actor_comes_from_authenticated_session(client, monkeypatch):
+    http, _ = client
+    reviewer = rbac.create_user("trusted-reviewer", "secure-password-123", "reviewer")
+    token = auth_sessions.create_session(reviewer["id"])["access_token"]
+    captured = {}
+    def fake_decide(approval_id, decision, actor):
+        captured.update(approval_id=approval_id, decision=decision, actor=actor)
+        return {"status": decision}
+    monkeypatch.setattr(main, "decide_approval", fake_decide)
+    response = http.post(
+        "/api/v1/agent/approvals/7/decision",
+        json={"decision": "approved", "actor": "forged-admin"},
+        headers=_headers(token),
+    )
+    assert response.status_code == 200
+    assert captured["actor"] == "trusted-reviewer"
+
+
+def test_asset_audit_actor_comes_from_authenticated_session(client, monkeypatch):
+    http, _ = client
+    analyst = rbac.create_user("trusted-asset-user", "secure-password-123", "analyst")
+    token = auth_sessions.create_session(analyst["id"])["access_token"]
+    captured = {}
+    def fake_add_asset(program_id, asset_url, asset_type, discovery_source, notes, actor):
+        captured.update(actor=actor, program_id=program_id)
+        return {"asset_id": 1}
+    monkeypatch.setattr(main, "add_asset", fake_add_asset)
+    response = http.post(
+        "/api/v1/assets",
+        json={
+            "program_id": 1,
+            "asset_url": "https://authorized.example",
+            "actor": "forged-admin",
+        },
+        headers=_headers(token),
+    )
+    assert response.status_code == 201
+    assert captured["actor"] == "trusted-asset-user"
+
