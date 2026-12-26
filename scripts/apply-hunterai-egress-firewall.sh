@@ -97,13 +97,17 @@ run_iptables -A "$CHAIN" -j DROP
 # Put the complete policy ahead of the temporary guard, then remove the guard.
 # The jump is added only once, so repeated executions do not accumulate rules.
 if [[ "$DRY_RUN" -eq 1 ]]; then
+  run_iptables -D DOCKER-USER -s "$APP_IPV4/32" -j "$CHAIN"
   run_iptables -I DOCKER-USER 1 -s "$APP_IPV4/32" -j "$CHAIN"
   run_iptables -D DOCKER-USER -s "$APP_IPV4/32" -m comment --comment "$GUARD_COMMENT" -j DROP
   echo "Dry run complete; no firewall changes were made."
 else
-  if ! "$IPTABLES_BIN" -C DOCKER-USER -s "$APP_IPV4/32" -j "$CHAIN" >/dev/null 2>&1; then
-    "$IPTABLES_BIN" -I DOCKER-USER 1 -s "$APP_IPV4/32" -j "$CHAIN"
-  fi
+  # With the guard still active, remove any stale/duplicate jumps and install
+  # exactly one jump at position 1 so host rules cannot precede this policy.
+  while "$IPTABLES_BIN" -C DOCKER-USER -s "$APP_IPV4/32" -j "$CHAIN" >/dev/null 2>&1; do
+    "$IPTABLES_BIN" -D DOCKER-USER -s "$APP_IPV4/32" -j "$CHAIN"
+  done
+  "$IPTABLES_BIN" -I DOCKER-USER 1 -s "$APP_IPV4/32" -j "$CHAIN"
   "$IPTABLES_BIN" -D DOCKER-USER -s "$APP_IPV4/32" -m comment --comment "$GUARD_COMMENT" -j DROP
   echo "HunterAI app egress policy applied to $APP_IPV4."
 fi
