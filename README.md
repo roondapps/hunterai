@@ -258,3 +258,14 @@ The response analyzer reports unverified signals for:
 - Informational Server and X-Powered-By disclosure.
 
 Signals are saved in the program findings list with verification status `unverified`; the scanner does not assert exploitability. A missing header is not automatically a vulnerability: application behavior, endpoint sensitivity, browser context, reverse proxies, and intended deployment policy must be reviewed. Active vulnerability validation and authenticated business-logic testing remain separate, approval-gated work.
+
+
+### Deeper APK network-security checks (Phase 10 foundation)
+
+The APK analyzer also inspects packaged `res/xml/*.xml` network security resources (including decoded Android binary XML when supported) for:
+- Explicit cleartext traffic allowances and legacy target-SDK defaults that may permit HTTP.
+- Trust in user-installed certificate authorities.
+- Debug-only certificate trust overrides in the packaged artifact.
+- Exported activities/services/receivers inferred from intent filters on older target SDKs when the exported attribute is omitted.
+
+These are static configuration signals. A user CA trust anchor or debug override may be intentional in a managed/debug build; confirm the exact release variant and runtime behavior before treating it as a vulnerability.
