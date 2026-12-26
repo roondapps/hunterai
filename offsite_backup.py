@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 import boto3
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 MAGIC = b"HAIENC1"
 NONCE_SIZE = 12
@@ -31,13 +31,20 @@ def encrypt_file(source: Path, destination: Path, key: bytes) -> Path:
         raise FileNotFoundError(f"Backup source does not exist: {source}")
     destination.parent.mkdir(parents=True, exist_ok=True)
     nonce = os.urandom(NONCE_SIZE)
-    plaintext = source.read_bytes()
-    ciphertext = AESGCM(key).encrypt(nonce, plaintext, MAGIC)
+    encryptor = Cipher(algorithms.AES(key), modes.GCM(nonce)).encryptor()
+    encryptor.authenticate_additional_data(MAGIC)
     fd, temp_name = tempfile.mkstemp(prefix=".hunterai-encrypted-", dir=destination.parent)
     os.close(fd)
     temporary = Path(temp_name)
     try:
-        temporary.write_bytes(MAGIC + nonce + ciphertext)
+        with source.open("rb") as input_file, temporary.open("wb") as output_file:
+            output_file.write(MAGIC + nonce)
+            while chunk := input_file.read(1024 * 1024):
+                output_file.write(encryptor.update(chunk))
+            output_file.write(encryptor.finalize())
+            output_file.write(encryptor.tag)
+            output_file.flush()
+            os.fsync(output_file.fileno())
         os.chmod(temporary, 0o600)
         os.replace(temporary, destination)
     except Exception:
@@ -49,16 +56,33 @@ def encrypt_file(source: Path, destination: Path, key: bytes) -> Path:
 def decrypt_file(source: Path, destination: Path, key: bytes) -> Path:
     payload = source.read_bytes()
     header_size = len(MAGIC) + NONCE_SIZE
-    if len(payload) <= header_size or payload[:len(MAGIC)] != MAGIC:
+    if not source.is_file() or source.stat().st_size <= header_size + 16:
         raise ValueError("Invalid HunterAI encrypted backup format")
-    nonce = payload[len(MAGIC):header_size]
-    plaintext = AESGCM(key).decrypt(nonce, payload[header_size:], MAGIC)
     destination.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=".hunterai-decrypted-", dir=destination.parent)
     os.close(fd)
     temporary = Path(temp_name)
     try:
-        temporary.write_bytes(plaintext)
+        with source.open("rb") as input_file, temporary.open("wb") as output_file:
+            header = input_file.read(header_size)
+            if len(header) != header_size or header[:len(MAGIC)] != MAGIC:
+                raise ValueError("Invalid HunterAI encrypted backup format")
+            nonce = header[len(MAGIC):]
+            input_file.seek(-16, os.SEEK_END)
+            tag = input_file.read(16)
+            input_file.seek(header_size)
+            remaining = source.stat().st_size - header_size - 16
+            decryptor = Cipher(algorithms.AES(key), modes.GCM(nonce, tag)).decryptor()
+            decryptor.authenticate_additional_data(MAGIC)
+            while remaining:
+                chunk = input_file.read(min(1024 * 1024, remaining))
+                if not chunk:
+                    raise ValueError("Truncated encrypted backup")
+                remaining -= len(chunk)
+                output_file.write(decryptor.update(chunk))
+            output_file.write(decryptor.finalize())
+            output_file.flush()
+            os.fsync(output_file.fileno())
         os.chmod(temporary, 0o600)
         os.replace(temporary, destination)
     except Exception:
