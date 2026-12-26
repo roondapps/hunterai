@@ -304,3 +304,12 @@ APK analysis now attempts Androguard-based parsing of each DEX file within expli
 - Embedded HTTP URL literals, excluding common local emulator/loopback endpoints.
 
 Each signal is unverified. An API reference or URL string does not prove that the code path is reachable, that a risky setting is enabled, or that traffic is sent. DEX parsing failures are reported per file and do not silently become a clean result. Obfuscation, reflection, native code, dynamic loading, and unsupported DEX structures can still hide behavior.
+
+
+## Risk correlation and prioritization (Phase 16)
+
+The read-only endpoint `GET /api/v1/risk/findings` (optionally `?program_id=ID`) returns deterministic triage priorities for existing findings. It uses the higher of a documented severity baseline and a valid CVSS score from 0.0–10.0. Invalid or out-of-range CVSS values are ignored. Human verification status is displayed separately; an unverified critical-looking signal remains unverified and still requires human review. Findings marked false positive are excluded from actionable priority counts.
+
+Potential correlations are deliberately conservative: only exact normalized title matches within the same program are grouped. These groups are low-confidence duplicate candidates, not proof of a common root cause; records are never merged or modified. The endpoint uses no external service and performs no writes. It is available to roles with `findings.read`.
+
+This is triage assistance, not a CVSS re-calculation, exploitability assessment, or security certification. Validate technical impact and evidence within written authorization before confirming a finding.
