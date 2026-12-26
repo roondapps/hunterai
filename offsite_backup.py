@@ -54,7 +54,6 @@ def encrypt_file(source: Path, destination: Path, key: bytes) -> Path:
 
 
 def decrypt_file(source: Path, destination: Path, key: bytes) -> Path:
-    payload = source.read_bytes()
     header_size = len(MAGIC) + NONCE_SIZE
     if not source.is_file() or source.stat().st_size <= header_size + 16:
         raise ValueError("Invalid HunterAI encrypted backup format")
