@@ -196,3 +196,43 @@ def test_asset_audit_actor_comes_from_authenticated_session(client, monkeypatch)
     assert response.status_code == 201
     assert captured["actor"] == "trusted-asset-user"
 
+
+
+
+def test_risk_summary_endpoint_is_read_only_and_role_protected(client):
+    http, conn = client
+    conn.executescript("""
+        CREATE TABLE programs (
+            id INTEGER PRIMARY KEY, authorization_confirmed INTEGER NOT NULL
+        );
+        CREATE TABLE findings (
+            id INTEGER PRIMARY KEY, program_id INTEGER NOT NULL,
+            title TEXT NOT NULL, severity TEXT, cvss_score REAL DEFAULT 0,
+            description TEXT, verification_status TEXT DEFAULT 'unverified'
+        );
+        INSERT INTO programs VALUES (1, 1);
+        INSERT INTO findings (id, program_id, title, severity, cvss_score, verification_status)
+        VALUES (1, 1, 'Critical signal', 'critical', 9.4, 'unverified'),
+               (2, 1, ' critical   signal ', 'high', 8.0, 'needs_review'),
+               (3, 2, 'Other program', 'low', 2.0, 'unverified');
+    """)
+
+    analyst = rbac.create_user("risk-analyst", "secure-password-123", "analyst")
+    analyst_token = auth_sessions.create_session(analyst["id"])["access_token"]
+    response = http.get(
+        "/api/v1/risk/findings?program_id=1", headers=_headers(analyst_token)
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 2
+    assert body["priorities"]["critical"] == 1
+    assert len(body["correlations"]) == 1
+    assert body["findings"][0]["verification_status"] == "unverified"
+    assert body["findings"][0]["human_verification_required"] is True
+    assert body["method"]["records_modified"] is False
+    assert conn.execute("SELECT COUNT(*) FROM findings").fetchone()[0] == 3
+
+    viewer = rbac.create_user("risk-viewer", "secure-password-123", "viewer")
+    viewer_token = auth_sessions.create_session(viewer["id"])["access_token"]
+    denied = http.post("/api/v1/risk/findings", headers=_headers(viewer_token))
+    assert denied.status_code == 403

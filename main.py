@@ -26,6 +26,7 @@ from operational_status import get_operational_status, OperationalStatusError
 from apk_analyzer import analyze_apk_bytes, APKAnalysisError
 from osv_vulnerability_lookup import lookup_osv_vulnerabilities
 from web_security_analyzer import analyze_response_headers
+from risk_prioritization import summarize_findings
 
 # Load the shared API token before middleware evaluates the first request.
 load_dotenv(Path(__file__).parent / ".env", override=True)
@@ -719,6 +720,20 @@ def perform_scan(program_id: int, scan_job_id: int):
 
 # --- ROUTES: FINDINGS & REPORTS ---
 # Endpoint untuk Next.js Dashboard
+@app.get("/api/v1/risk/findings")
+def get_risk_prioritized_findings(program_id: int | None = None):
+    """Read-only triage summary; priorities are not vulnerability confirmations."""
+    query = "SELECT * FROM findings"
+    params = []
+    if program_id is not None:
+        query += " WHERE program_id = ?"
+        params.append(program_id)
+    query += " ORDER BY id DESC"
+    with get_connection() as conn:
+        rows = conn.execute(query, params).fetchall()
+    return summarize_findings([dict(row) for row in rows])
+
+
 @app.get("/api/v1/findings")
 def get_all_findings():
     with get_connection() as conn:
