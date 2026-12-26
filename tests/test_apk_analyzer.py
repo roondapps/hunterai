@@ -154,7 +154,7 @@ def test_apk_sbom_includes_embedded_maven_metadata_and_native_files():
     assert report["archive"]["dependency_inventory"]["native_library_files"] == 1
 
 
-def test_apk_sbom_ignores_incomplete_or_unsafe_dependency_metadata():
+def test_apk_sbom_ignores_incomplete_metadata_and_never_exports_unrelated_properties():
     manifest = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
       package="com.example.sbom">
       <application />
@@ -169,5 +169,8 @@ def test_apk_sbom_ignores_incomplete_or_unsafe_dependency_metadata():
             "META-INF/invalid.version": "not a version with spaces",
         },
     ))
-    assert report["sbom"]["components"] == []
+    components = report["sbom"]["components"]
+    assert len(components) == 1
+    assert components[0]["name"] == "unsafe"
     assert "must-not-appear" not in str(report["sbom"])
+    assert "password" not in str(report["sbom"])
