@@ -136,10 +136,10 @@ The provider settings API writes its configuration to `/data/.env` in Docker dep
 
 - Do not expose port 8000 directly or bypass Caddy. The app trusts forwarded client headers only from the fixed Caddy address on its private Docker network.
 - Keep the API token and AI provider keys out of Git, images, issue comments, and logs. Use a host secret manager for higher-assurance deployments.
-- Create a consistent, integrity-checked SQLite backup with the maintenance profile. The backup service mounts application data read-only and stores dated files in the separate `hunterai_backups` Docker volume; it retains 14 days by default:
+- Create a consistent, integrity-checked, encrypted SQLite backup and upload it to configured S3-compatible storage with the maintenance profile. The service mounts application data read-only and retains local backups for 14 days by default:
 
 ```bash
-docker compose --profile maintenance run --rm backup
+docker compose --profile maintenance run --rm offsite-backup
 ```
 
 - Verify a specific backup before recovery:
@@ -156,7 +156,7 @@ docker compose --profile maintenance run --rm --entrypoint python restore backup
 docker compose start app
 ```
 
-- Schedule the backup command daily using the host's scheduler (for example, cron). The named backup volume is still on the same server: copy backups regularly to a separate, access-controlled location and encrypt them in transit and at rest. Test restore procedures periodically. The backup may contain sensitive security evidence and account data; protect it like production data. Never commit database or backup files.
+- Schedule the backup command daily using the host's scheduler (for example, cron). The encrypted off-site workflow is documented in the section below. Configure provider credentials and host scheduling before relying on it. Test restore procedures periodically. The backup may contain sensitive security evidence and account data; protect it like production data. Never commit database or backup files.
 - Apply OS and Docker security updates, monitor authentication failures and service logs, and review firewall rules.
 - The `/health` endpoint performs a database readiness check and returns HTTP 503 when SQLite is unavailable; it does not expose internal exception details. Docker uses this endpoint to gate container health.
 - Administrators can query `GET /api/v1/admin/operational-status` for SQLite quick-check integrity, required-table presence, aggregate record counts, and the last-24-hour login-event count. The endpoint requires an admin session and never returns usernames, IP addresses, tokens, evidence, or raw audit records.
