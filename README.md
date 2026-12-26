@@ -157,7 +157,7 @@ docker compose start app
 
 - Schedule the backup command daily using the host's scheduler (for example, cron). The named backup volume is still on the same server: copy backups regularly to a separate, access-controlled location and encrypt them in transit and at rest. Test restore procedures periodically. The backup may contain sensitive security evidence and account data; protect it like production data. Never commit database or backup files.
 - Apply OS and Docker security updates, monitor authentication failures and service logs, and review firewall rules.
-- This template is a deployment baseline, not a completed security certification. Perform a deployment-specific review, backup/restore drill, and incident-response plan before production use.
+- The `/health` endpoint performs a database readiness check and returns HTTP 503 when SQLite is unavailable; it does not expose internal exception details. Docker uses this endpoint to gate container health.\n- This template is a deployment baseline, not a completed security certification. Perform a deployment-specific review, backup/restore drill, and incident-response plan before production use.
 
 ## Tests
 
@@ -181,4 +181,4 @@ Copy `.env.example` to `.env`. Never commit API keys, tokens, database files, or
 8. Authentication hardening: database-backed login throttling, middleware integration tests, configurable CORS, and disabled-by-default API docs (**merged; CI passed**).
 9. Docker deployment baseline: non-root app container, private app network, Caddy HTTPS reverse proxy, persistent SQLite volume, and container build CI (**merged; CI passed**).
 10. Persistent runtime AI provider configuration for read-only Docker deployments (**in review**).
-11. Remaining production work: secret-manager integration, automated off-host backups, monitoring/alerting, and deployment-specific security review.
+11. Verified SQLite backup/restore utility, isolated maintenance services, and retention controls (**merged; CI passed**).\n12. Remaining production work: encrypted off-host backup automation, secret-manager integration, monitoring/alerting, and deployment-specific security review.
