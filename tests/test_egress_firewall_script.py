@@ -14,7 +14,9 @@ class EgressFirewallScriptTests(unittest.TestCase):
             capture_output=True,
             text=True,
         )
-        output = result.stdout
+        # Dry-run output is shell-escaped; normalize escaped commas before
+        # checking the iptables argument lists.
+        output = result.stdout.replace("\\,", ",")
         self.assertIn("-A HUNTERAI_EGRESS -d 172.30.0.0/24 -j ACCEPT", output)
         self.assertIn("-A HUNTERAI_EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT", output)
         self.assertIn("-A HUNTERAI_EGRESS -d 169.254.0.0/16 -j DROP", output)
