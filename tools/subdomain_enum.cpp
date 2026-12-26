@@ -1,62 +1,62 @@
 #include <iostream>
-#include <string>
 #include <regex>
-#include <curl/curl.h>
+#include <string>
+#include "curl_safety.hpp"
 
 using namespace std;
 
-size_t WriteCallback(void* contents, size_t size, size_t nmemb, string* s) {
-    s->append((char*)contents, size * nmemb);
-    return size * nmemb;
-}
-
 int main(int argc, char* argv[]) {
     if (argc != 2) {
-        cout << "Usage: ./subdomain_enum <domain>\n";
+        cerr << "Usage: ./subdomain_enum <authorized_domain>\n";
+        return 2;
+    }
+    const string domain = argv[1];
+    const regex domain_pattern(R"(^[A-Za-z0-9.-]+$)");
+    if (!regex_match(domain, domain_pattern) ||
+        domain.find("..") != string::npos ||
+        domain.front() == '.' || domain.back() == '.') {
+        cerr << "Invalid domain format.\n";
+        return 2;
+    }
+
+    const string url = "https://crt.sh/?q=%25." + domain + "&output=json";
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        curl_global_cleanup();
         return 1;
     }
-    string domain = argv[1];
-    string url = "https://crt.sh/?q=%25." + domain + "&output=json";
-    
-    CURL* curl = curl_easy_init();
-    string readBuffer;
-    
-    if(curl) {
-        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
-        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &readBuffer);
-        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
-        curl_easy_setopt(curl, CURLOPT_USERAGENT, "Mozilla/5.0");
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
-        
-        CURLcode res = curl_easy_perform(curl);
-        
-        if(res == CURLE_OK) {
-            // Ekstrak semua "name_value" dari JSON menggunakan regex
-            regex subdomain_regex("\"name_value\":\"([^\"]+)\"");
-            auto begin = sregex_iterator(readBuffer.begin(), readBuffer.end(), subdomain_regex);
-            auto end = sregex_iterator();
-            
-            regex valid_regex("^[a-zA-Z0-9][a-zA-Z0-9.-]*\\." + domain + "$");
-            
-            for (auto it = begin; it != end; ++it) {
-                string sub = (*it)[1].str();
-                
-                // crt.sh sering mengembalikan multiple subdomain dipisah newline
-                size_t pos = 0;
-                while ((pos = sub.find("\\n")) != string::npos) {
-                    string single = sub.substr(0, pos);
-                    if (regex_match(single, valid_regex)) {
-                        cout << single << "\n";
-                    }
-                    sub.erase(0, pos + 2);
-                }
-                if (regex_match(sub, valid_regex)) {
-                    cout << sub << "\n";
-                }
-            }
-        }
+
+    hunterai::ResponseBuffer response;
+    hunterai::configure_safe_http(curl, url, &response, 15L);
+    const CURLcode result = curl_easy_perform(curl);
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+    if (result != CURLE_OK || status < 200 || status >= 300 ||
+        response.limit_exceeded) {
+        cerr << "Certificate-transparency lookup failed or exceeded 1 MiB.\n";
         curl_easy_cleanup(curl);
+        curl_global_cleanup();
+        return 1;
     }
+
+    const regex name_value(R"("name_value"\s*:\s*"([^"]+)")");
+    const regex valid_name("^[A-Za-z0-9][A-Za-z0-9.-]*\\." + domain + "$");
+    auto begin = sregex_iterator(response.body.begin(), response.body.end(), name_value);
+    auto end = sregex_iterator();
+    for (auto it = begin; it != end; ++it) {
+        string names = (*it)[1].str();
+        size_t start = 0;
+        while (start <= names.size()) {
+            const size_t pos = names.find("\\n", start);
+            const string candidate = names.substr(start, pos == string::npos ? pos : pos - start);
+            if (regex_match(candidate, valid_name)) cout << candidate << "\n";
+            if (pos == string::npos) break;
+            start = pos + 2;
+        }
+    }
+
+    curl_easy_cleanup(curl);
+    curl_global_cleanup();
     return 0;
 }
