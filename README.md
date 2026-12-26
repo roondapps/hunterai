@@ -313,3 +313,10 @@ The read-only endpoint `GET /api/v1/risk/findings` (optionally `?program_id=ID`)
 Potential correlations are deliberately conservative: only exact normalized title matches within the same program are grouped. These groups are low-confidence duplicate candidates, not proof of a common root cause; records are never merged or modified. The endpoint uses no external service and performs no writes. It is available to roles with `findings.read`.
 
 This is triage assistance, not a CVSS re-calculation, exploitability assessment, or security certification. Validate technical impact and evidence within written authorization before confirming a finding.
+
+
+### Android deep-link and URI handler analysis (Phase 17)
+
+APK static analysis now inventories manifest intent filters that combine `ACTION_VIEW` and `CATEGORY_BROWSABLE`, including declared schemes, hosts, paths, MIME types, and `android:autoVerify`. It reports low-confidence, unverified review signals for custom URI schemes and HTTP(S) links without automatic verification.
+
+A custom scheme can potentially be registered by another installed application, but its presence alone does not prove interception, sensitive actions, or exploitability. Verified HTTPS Android App Links are preferable for sensitive navigation. The app must still validate every incoming parameter and enforce authorization independently of the link caller. The analyzer does not install apps, resolve links, or test runtime routing.
