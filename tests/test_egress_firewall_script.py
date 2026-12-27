@@ -67,7 +67,6 @@ class EgressFirewallScriptTests(unittest.TestCase):
         )
         self.assertIn("Dry run complete; no firewall changes were made.", output)
 
-
     def test_private_destination_denies_precede_established_accept(self):
         private_deny = next(
             index for index, line in enumerate(self.lines)
@@ -98,8 +97,9 @@ class EgressFirewallScriptTests(unittest.TestCase):
 
     def test_compose_private_network_explicitly_disables_ipv6(self):
         compose = (Path(__file__).resolve().parents[1] / "docker-compose.yml").read_text(encoding="utf-8")
-        self.assertRegex(compose, r"(?m)^  private:\n    enable_ipv6: false$")
-        self.assertNotRegex(compose, r"(?m)^\\s+enable_ipv6:\\s*true\\s*$")
+        self.assertIn("  private:\n    enable_ipv6: false\n", compose)
+        self.assertNotIn("    enable_ipv6: true\n", compose)
+
 
 if __name__ == "__main__":
     unittest.main()
