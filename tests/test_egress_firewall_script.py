@@ -98,7 +98,15 @@ class EgressFirewallScriptTests(unittest.TestCase):
             })
             command = ["bash", str(SCRIPT)]
             if os.geteuid() != 0:
-                command = ["sudo", "-n", *command]
+                # sudo commonly filters caller environment; explicitly forward
+                # only the mock paths required by this isolated test.
+                command = [
+                    "sudo", "-n", "env",
+                    f"IPTABLES_BIN={fake}",
+                    f"MOCK_IPTABLES_LOG={log}",
+                    f"MOCK_GUARD_STATE={guard_state}",
+                    *command,
+                ]
             result = subprocess.run(command, capture_output=True, text=True, env=env, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
             calls = log.read_text(encoding="utf-8").splitlines()
