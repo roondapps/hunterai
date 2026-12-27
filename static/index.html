@@ -36,6 +36,12 @@
   pre { background: #000; padding: 15px; border-radius: 5px; overflow-x: auto; white-space: pre-wrap; font-size: 14px; margin-top: 10px; border: 1px solid var(--border); }
   
   .hidden { display: none !important; }
+  @media (max-width: 760px) {
+    body { padding: 12px; }
+    header { align-items: flex-start; gap: 10px; flex-direction: column; }
+    .container { grid-template-columns: 1fr; gap: 10px; }
+    .card { padding: 14px; }
+  }
 </style>
 </head>
 <body>
@@ -116,9 +122,9 @@
       }
 
       list.innerHTML = data.programs.map(p => `
-        <div class="program-item" onclick="loadFindings(${p.id}, '${p.name}')">
-          <strong>${p.name}</strong><br>
-          <small style="color: #888;">Scope: ${JSON.parse(p.in_scope).join(', ')}</small><br>
+        <div class="program-item" role="button" tabindex="0" onclick="loadFindings(${Number(p.id)}, '${escapeHTML(p.name)}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();loadFindings(${Number(p.id)}, '${escapeHTML(p.name)}')}">
+          <strong>${escapeHTML(p.name)}</strong><br>
+          <small style="color: #888;">Scope: ${escapeHTML(JSON.parse(p.in_scope).join(', '))}</small><br>
           <small style="color: ${p.authorization_confirmed ? '#55d6be' : '#ff5c5c'};">
             ${p.authorization_confirmed ? '✓ Authorized' : '✗ Unauthorized'}
           </small>
@@ -164,6 +170,24 @@
   async function loadFindings(programId, programName) {
     currentProgramId = programId;
     document.getElementById('findings-title').innerText = `Temuan: ${programName}`;
+    document.getElementById('scan-panel').classList.remove('hidden');
+    document.getElementById('scan-program-label').innerText = `Program aktif: ${programName}`;
+    document.getElementById('start-scan-button').disabled = true;
+    document.getElementById('scan-feedback').innerText = '';
+    document.getElementById('scan-log-view').classList.add('hidden');
+    try {
+      const programResponse = await fetch(`${API_BASE}/programs`);
+      const programData = await programResponse.json();
+      const selected = (programData.programs || []).find(p => Number(p.id) === Number(programId));
+      const authorized = Boolean(selected && selected.authorization_confirmed);
+      document.getElementById('start-scan-button').disabled = !authorized;
+      document.getElementById('scan-feedback').innerText = authorized
+        ? 'Izin program tercatat. Pastikan scope benar sebelum memulai.'
+        : 'Pemeriksaan dikunci: program belum memiliki konfirmasi otorisasi.';
+    } catch (err) {
+      document.getElementById('scan-feedback').innerText = 'Status otorisasi tidak dapat diverifikasi.';
+    }
+    await loadScans();
     document.getElementById('report-panel').classList.add('hidden');
     
     try {
