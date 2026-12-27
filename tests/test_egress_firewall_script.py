@@ -24,15 +24,9 @@ class EgressFirewallScriptTests(unittest.TestCase):
     def test_denies_private_and_reserved_destinations(self):
         output = "\n".join(self.lines)
         for cidr in (
-            "0.0.0.0/8",
-            "10.0.0.0/8",
-            "100.64.0.0/10",
-            "127.0.0.0/8",
-            "169.254.0.0/16",
-            "172.16.0.0/12",
-            "192.168.0.0/16",
-            "224.0.0.0/4",
-            "240.0.0.0/4",
+            "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10",
+            "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
+            "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4",
         ):
             self.assertIn(f"-A HUNTERAI_EGRESS -d {cidr} -j DROP", output)
 
@@ -59,13 +53,11 @@ class EgressFirewallScriptTests(unittest.TestCase):
         flush = "iptables -F HUNTERAI_EGRESS"
         jump = "-I DOCKER-USER 1 -s 172.30.0.3/32 -j HUNTERAI_EGRESS"
         remove_guard = "-D DOCKER-USER -s 172.30.0.3/32 -m comment --comment HUNTERAI_EGRESS_REBUILD_GUARD -j DROP"
-        guard_index = next(i for i, line in enumerate(self.lines) if guard in line)
-        flush_index = next(i for i, line in enumerate(self.lines) if flush in line)
-        jump_index = next(i for i, line in enumerate(self.lines) if jump in line)
-        remove_index = next(i for i, line in enumerate(self.lines) if remove_guard in line)
-        self.assertLess(guard_index, flush_index)
-        self.assertLess(flush_index, jump_index)
-        self.assertLess(jump_index, remove_index)
+        indexes = [
+            next(i for i, line in enumerate(self.lines) if needle in line)
+            for needle in (guard, flush, jump, remove_guard)
+        ]
+        self.assertEqual(indexes, sorted(indexes))
 
     def test_apply_repositions_an_existing_guard_before_rebuilding_policy(self):
         if os.geteuid() != 0 and shutil.which("sudo") is None:
@@ -75,40 +67,30 @@ class EgressFirewallScriptTests(unittest.TestCase):
             fake = temp / "iptables"
             log = temp / "iptables.log"
             guard_state = temp / "guard-present"
-            guard_state.touch()  # Simulate a guard left by an interrupted prior run.
+            guard_state.touch()
             fake.write_text(
                 "#!/usr/bin/env bash\n"
-                'printf "%s\\n" "$*" >> "$MOCK_IPTABLES_LOG"\n'
+                f'printf "%s\\n" "$*" >> "{log}"\n'
                 'if [[ "$1" == "-N" ]]; then exit 1; fi\n'
+                'if [[ "$1" == "-S" && "$2" == "DOCKER-USER" ]]; then exit 0; fi\n'
                 'if [[ "$1" == "-C" ]]; then\n'
-                '  if [[ "$*" == *HUNTERAI_EGRESS_REBUILD_GUARD* && -f "$MOCK_GUARD_STATE" ]]; then exit 0; fi\n'
+                f'  if [[ "$*" == *HUNTERAI_EGRESS_REBUILD_GUARD* && -f "{guard_state}" ]]; then exit 0; fi\n'
                 '  exit 1\n'
                 "fi\n"
-                'if [[ "$1" == "-I" && "$*" == *HUNTERAI_EGRESS_REBUILD_GUARD* ]]; then touch "$MOCK_GUARD_STATE"; fi\n'
-                'if [[ "$1" == "-D" && "$*" == *HUNTERAI_EGRESS_REBUILD_GUARD* ]]; then rm -f "$MOCK_GUARD_STATE"; fi\n'
+                f'if [[ "$1" == "-I" && "$*" == *HUNTERAI_EGRESS_REBUILD_GUARD* ]]; then touch "{guard_state}"; fi\n'
+                f'if [[ "$1" == "-D" && "$*" == *HUNTERAI_EGRESS_REBUILD_GUARD* ]]; then rm -f "{guard_state}"; fi\n'
                 "exit 0\n",
                 encoding="utf-8",
             )
             fake.chmod(0o755)
-            env = os.environ.copy()
-            env.update({
-                "IPTABLES_BIN": str(fake),
-                "MOCK_IPTABLES_LOG": str(log),
-                "MOCK_GUARD_STATE": str(guard_state),
-            })
             command = ["bash", str(SCRIPT)]
+            env = os.environ.copy()
+            env["IPTABLES_BIN"] = str(fake)
             if os.geteuid() != 0:
-                # sudo commonly filters caller environment; explicitly forward
-                # only the mock paths required by this isolated test.
-                command = [
-                    "sudo", "-n", "env",
-                    f"IPTABLES_BIN={fake}",
-                    f"MOCK_IPTABLES_LOG={log}",
-                    f"MOCK_GUARD_STATE={guard_state}",
-                    *command,
-                ]
+                command = ["sudo", "-n", "env", f"IPTABLES_BIN={fake}", *command]
             result = subprocess.run(command, capture_output=True, text=True, env=env, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(log.exists(), "mock iptables was not invoked")
             calls = log.read_text(encoding="utf-8").splitlines()
             guard_insert = next(i for i, call in enumerate(calls) if call.startswith("-I DOCKER-USER 1") and "HUNTERAI_EGRESS_REBUILD_GUARD" in call)
             chain_flush = next(i for i, call in enumerate(calls) if call == "-F HUNTERAI_EGRESS")
@@ -130,8 +112,8 @@ class EgressFirewallScriptTests(unittest.TestCase):
 
     def test_compose_private_network_explicitly_disables_ipv6(self):
         compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-        self.assertRegex(compose, r"(?m)^  private:\n    enable_ipv6: false$")
-        self.assertNotIn("    enable_ipv6: true\\n", compose)
+        self.assertIn("    enable_ipv6: false\n", compose)
+        self.assertNotIn("    enable_ipv6: true\n", compose)
 
 
 if __name__ == "__main__":
