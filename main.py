@@ -18,7 +18,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field
 from typing import Literal
-from scan_types import SUPPORTED_SCAN_TYPES
+from scan_types import SUPPORTED_SCAN_TYPES, get_scan_plan
 from api_security import authorize_api_request
 from auth_sessions import create_session, resolve_session, revoke_session
 from auth_policy import permission_allowed
@@ -554,6 +554,7 @@ def perform_scan(program_id: int, scan_job_id: int):
             if scan_job is None or scan_job["scan_type"] not in SUPPORTED_SCAN_TYPES:
                 raise ValueError("Scan type is missing or unsupported; worker blocked")
             scan_type = scan_job["scan_type"]
+            scan_plan = get_scan_plan(scan_type)
             raw_in_scope = json.loads(program["in_scope"])
             raw_out_scope = json.loads(program["out_scope"])
             policy = ScopePolicy.from_lists(raw_in_scope, raw_out_scope)
@@ -591,7 +592,7 @@ def perform_scan(program_id: int, scan_job_id: int):
                 if not domain:
                     add_log(f"[-] Scope tidak valid dan dilewati: {base_url}")
                     continue
-                if scan_type != "passive_recon":
+                if scan_plan["headers"] or scan_plan["port_assessment"] or scan_plan["crawl"]:
                     try:
                         resolved_addresses = resolve_public_target(base_url)
                     except UnsafeTargetError as exc:
@@ -601,7 +602,7 @@ def perform_scan(program_id: int, scan_job_id: int):
                     resolved_addresses = []
                 add_log(f"[*] Memproses scope ({scan_type}): {base_url}")
 
-                if scan_type == "full_authorized" and not is_wildcard_root:
+                if scan_plan["port_assessment"] and not is_wildcard_root:
                     port_scan_ip = next(
                         (address for address in resolved_addresses
                          if ipaddress.ip_address(address).version == 4),
@@ -626,7 +627,7 @@ def perform_scan(program_id: int, scan_job_id: int):
 
                 allowed_targets = [] if is_wildcard_root else [base_url]
                 subdomains = []
-                if scan_type in {"passive_recon", "full_authorized"}:
+                if scan_plan["passive_subdomains"]:
                     add_log(f"[*] Passive subdomain discovery untuk {domain}.")
                     try:
                         result = subprocess.run(
@@ -664,12 +665,12 @@ def perform_scan(program_id: int, scan_job_id: int):
                 allowed_targets = policy.filter_urls(allowed_targets)
                 add_log(f"[+] {len(allowed_targets)} target lolos pemeriksaan scope.")
                 visited_urls = []
-                if scan_type == "full_authorized":
+                if scan_plan["crawl"]:
                     for target in allowed_targets:
                         visited_urls.extend(crawl_website(target, policy))
 
                 discovered_paths = []
-                if scan_type == "full_authorized" and not is_wildcard_root:
+                if scan_plan["path_discovery"] and not is_wildcard_root:
                     add_log(f"[*] Path discovery untuk {base_url}.")
                     try:
                         policy = assert_scan_job_authorized(program_id, scan_job_id)
@@ -693,7 +694,7 @@ def perform_scan(program_id: int, scan_job_id: int):
                         add_log(f"[X] Path discovery gagal: {exc}")
 
                 targets_to_assess = (
-                    [base_url] if scan_type == "web_headers" else
+                    [base_url] if not scan_plan["crawl"] else
                     policy.filter_urls([base_url] + discovered_paths + visited_urls[:5])
                 )
                 for target_url in targets_to_assess:
@@ -752,7 +753,7 @@ def perform_scan(program_id: int, scan_job_id: int):
                             response.close()
                             response._hunterai_session.close()
 
-                    if scan_type == "web_headers":
+                    if not scan_plan["reflection"]:
                         continue
 
                     try:
