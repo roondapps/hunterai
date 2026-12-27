@@ -66,6 +66,19 @@
 
   <!-- KOLOM KANAN: FINDINGS & AI -->
   <div>
+    <div class="card hidden" id="scan-panel">
+      <h2>Mesin Pemeriksaan Keamanan</h2>
+      <p id="scan-program-label" style="color:#aaa; margin-bottom:12px;">Pilih program untuk memulai pemeriksaan.</p>
+      <label for="scan-type">Jenis pemeriksaan</label>
+      <select id="scan-type" aria-label="Jenis pemeriksaan"></select>
+      <p id="scan-type-description" style="font-size:13px;color:#aaa;margin:0 0 12px;"></p>
+      <button id="start-scan-button" onclick="startScan()" disabled>Mulai pemeriksaan</button>
+      <p id="scan-feedback" role="status" style="margin-top:10px;font-size:13px;"></p>
+      <h3 style="font-size:15px;margin:18px 0 10px;">Riwayat pemeriksaan</h3>
+      <div id="scan-list">Belum ada pemeriksaan.</div>
+      <pre id="scan-log-view" class="hidden" aria-live="polite"></pre>
+    </div>
+
     <div class="card" id="findings-panel">
       <h2 id="findings-title">Temuan Kerentanan</h2>
       <p id="findings-empty" style="color: #888;">Pilih program di sebelah kiri untuk melihat temuan.</p>
@@ -139,7 +152,8 @@
         document.getElementById('prog-name').value = '';
         document.getElementById('prog-scope').value = '';
         document.getElementById('prog-auth').checked = false;
-        loadPrograms();
+        loadScanTypes();
+  loadPrograms();
       } else {
         alert('Gagal menambahkan program.');
       }
@@ -211,6 +225,104 @@
       document.getElementById('report-panel').scrollIntoView({ behavior: 'smooth' });
     } catch (e) { console.error(e); }
   }
+
+  const scanDescriptions = {
+    passive_recon: 'Penemuan subdomain pasif dari Certificate Transparency. Tidak mengirim probe HTTP atau port ke target.',
+    web_headers: 'Memeriksa header HTTP satu kali per target yang tepat berada dalam scope. Tanpa port scan, crawling, atau fuzzing.',
+    full_authorized: 'Alur pemeriksaan terbatas: port assessment, penemuan subdomain pasif, crawling dangkal, path discovery, header, dan pemeriksaan reflection inert. Wajib ada izin tertulis dan scope yang sesuai.'
+  };
+
+  function escapeHTML(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[ch]);
+  }
+
+  async function loadScanTypes() {
+    const select = document.getElementById('scan-type');
+    try {
+      const res = await fetch(`${API_BASE}/scans/types`);
+      if (!res.ok) throw new Error('Tidak dapat memuat jenis pemeriksaan');
+      const data = await res.json();
+      select.innerHTML = data.scan_types.map(item =>
+        `<option value="${escapeHTML(item.id)}">${escapeHTML(item.id)}</option>`
+      ).join('');
+      updateScanDescription();
+    } catch (err) {
+      select.innerHTML = '<option value="">Jenis pemeriksaan tidak tersedia</option>';
+      document.getElementById('scan-type-description').innerText = err.message;
+    }
+  }
+
+  function updateScanDescription() {
+    const type = document.getElementById('scan-type').value;
+    document.getElementById('scan-type-description').innerText = scanDescriptions[type] || '';
+  }
+
+  async function startScan() {
+    if (!currentProgramId) return;
+    const button = document.getElementById('start-scan-button');
+    const feedback = document.getElementById('scan-feedback');
+    const scanType = document.getElementById('scan-type').value;
+    if (!scanType) return;
+    button.disabled = true;
+    feedback.innerText = 'Mengirim pekerjaan pemeriksaan...';
+    try {
+      const res = await fetch(`${API_BASE}/scans/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ program_id: currentProgramId, scan_type: scanType })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Pemeriksaan gagal dimulai');
+      feedback.innerText = `Pemeriksaan #${data.scan_job_id} diterima. Status: ${data.status}.`;
+      await loadScans();
+    } catch (err) {
+      feedback.innerText = `Gagal: ${err.message}`;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function loadScans() {
+    if (!currentProgramId) return;
+    const list = document.getElementById('scan-list');
+    try {
+      const res = await fetch(`${API_BASE}/scans`);
+      if (!res.ok) throw new Error('Gagal memuat riwayat pemeriksaan');
+      const data = await res.json();
+      const scans = (data.scans || []).filter(s => Number(s.program_id) === Number(currentProgramId));
+      if (!scans.length) {
+        list.innerText = 'Belum ada pemeriksaan untuk program ini.';
+        return;
+      }
+      list.innerHTML = scans.map(scan => `
+        <div class="program-item">
+          <strong>#${escapeHTML(scan.id)} — ${escapeHTML(scan.scan_type)}</strong><br>
+          <small>Status: ${escapeHTML(scan.status)} · ${escapeHTML(scan.created_at || '')}</small><br>
+          <button style="width:auto;margin-top:8px;background:#444;color:white;" onclick="loadScanLogs(${Number(scan.id)})">Lihat log</button>
+        </div>
+      `).join('');
+    } catch (err) {
+      list.innerText = err.message;
+    }
+  }
+
+  async function loadScanLogs(scanId) {
+    const view = document.getElementById('scan-log-view');
+    view.classList.remove('hidden');
+    view.innerText = 'Memuat log...';
+    try {
+      const res = await fetch(`${API_BASE}/scans/${scanId}/logs`);
+      if (!res.ok) throw new Error('Gagal memuat log pemeriksaan');
+      const data = await res.json();
+      view.innerText = (data.logs || []).map(row => `[${row.created_at}] ${row.message}`).join('\\n') || 'Belum ada log.';
+    } catch (err) {
+      view.innerText = err.message;
+    }
+  }
+
+  document.getElementById('scan-type').addEventListener('change', updateScanDescription);
 
   // Jalankan saat halaman dibuka
   loadPrograms();
