@@ -121,15 +121,18 @@
         return;
       }
 
-      list.innerHTML = data.programs.map(p => `
-        <div class="program-item" role="button" tabindex="0" onclick="loadFindings(${Number(p.id)}, '${escapeHTML(p.name)}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();loadFindings(${Number(p.id)}, '${escapeHTML(p.name)}')}">
+      list.innerHTML = data.programs.map(p => {
+        const safeName = JSON.stringify(String(p.name)).replace(/"/g, '&quot;');
+        return `
+        <div class="program-item" role="button" tabindex="0" onclick="loadFindings(${Number(p.id)}, ${safeName})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();loadFindings(${Number(p.id)}, ${safeName})}">
           <strong>${escapeHTML(p.name)}</strong><br>
           <small style="color: #888;">Scope: ${escapeHTML(JSON.parse(p.in_scope).join(', '))}</small><br>
           <small style="color: ${p.authorization_confirmed ? '#55d6be' : '#ff5c5c'};">
             ${p.authorization_confirmed ? '✓ Authorized' : '✗ Unauthorized'}
           </small>
         </div>
-      `).join('');
+      `;
+      }).join('');
     } catch (e) { console.error(e); }
   }
 
