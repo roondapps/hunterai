@@ -497,7 +497,14 @@ def perform_scan(program_id: int, scan_job_id: int):
         queue = [(base_url, 0)]
         while queue and len(visited) < max_pages:
             current_url, depth = queue.pop(0)
-            if current_url in visited or depth > max_depth or not policy.is_allowed_url(current_url):
+            if current_url in visited or depth > max_depth:
+                continue
+            try:
+                policy = assert_scan_job_authorized(program_id, scan_job_id)
+            except Exception as exc:
+                add_log(f"[-] Otorisasi dicabut saat crawling; crawler dihentikan: {exc}")
+                break
+            if not policy.is_allowed_url(current_url):
                 continue
             visited.add(current_url)
             response = None
@@ -637,6 +644,10 @@ def perform_scan(program_id: int, scan_job_id: int):
                 if not is_wildcard_root:
                     add_log(f"[*] Path discovery untuk {base_url}.")
                     try:
+                        policy = assert_scan_job_authorized(program_id, scan_job_id)
+                        if not policy.is_allowed_url(base_url):
+                            add_log("[-] Path discovery dihentikan karena scope berubah.")
+                            continue
                         result = subprocess.run(
                             ["./tools/deep_recon", base_url, "tools/deep_wordlist.txt"],
                             capture_output=True, text=True, timeout=300, check=False
