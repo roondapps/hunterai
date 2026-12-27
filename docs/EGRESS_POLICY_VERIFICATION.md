@@ -15,4 +15,8 @@ sudo iptables -S DOCKER-USER
 sudo iptables -S HUNTERAI_EGRESS
 ~~~
 
+## Rebuild guard recovery (Phase 25)
+
+The apply script always inserts a fresh temporary DROP guard at position 1 of DOCKER-USER before flushing or rebuilding HUNTERAI_EGRESS. This is intentional even when a guard with the same comment already exists: a leftover guard from an interrupted earlier run may be below an ACCEPT or RETURN rule and therefore fail to protect the rebuild. After the complete policy jump is installed at position 1, the script removes all copies of the temporary guard. If rebuilding or cleanup fails, the script exits with a DROP guard still in place (fail-closed); inspect the live rules before attempting recovery.
+
 The Compose `private` network explicitly sets `enable_ipv6: false`; a regression test protects that setting. This prevents the app from receiving IPv6 connectivity through this Compose network. If IPv6 is enabled later, implement and validate a corresponding IPv6 egress policy before deployment. This check validates IPv4 rule presence and ordering only. It does not prove provider reachability, IPv6 filtering, persistence after Docker/host restart, or application-level behavior. It is not a substitute for a controlled deployment test. CI uses a mocked iptables command and never changes host firewall state.
