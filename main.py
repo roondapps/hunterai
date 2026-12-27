@@ -611,6 +611,10 @@ def perform_scan(program_id: int, scan_job_id: int):
                     if port_scan_ip is None:
                         add_log("[-] Port assessment dilewati: tidak ada alamat IPv4 publik yang tervalidasi.")
                     else:
+                        policy = assert_scan_job_authorized(program_id, scan_job_id)
+                        if not policy.is_allowed_url(base_url):
+                            add_log("[-] Port assessment dihentikan karena otorisasi/scope berubah.")
+                            continue
                         add_log(f"[*] Port assessment dimulai untuk alamat IPv4 tervalidasi.")
                         try:
                             result = subprocess.run(
@@ -756,6 +760,11 @@ def perform_scan(program_id: int, scan_job_id: int):
                     if not scan_plan["reflection"]:
                         continue
 
+                    policy = assert_scan_job_authorized(program_id, scan_job_id)
+                    if not policy.is_allowed_url(target_url):
+                        add_log("[-] Reflection review dihentikan karena otorisasi/scope berubah.")
+                        continue
+                    resolve_public_target(target_url)
                     try:
                         result = subprocess.run(
                             ["./tools/cpp_web_fuzzer", target_url],
