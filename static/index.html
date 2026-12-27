@@ -1,219 +1,119 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="id">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>HunterAI Dashboard</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>HunterAI — Security Operations</title>
 <style>
-  :root {
-    --bg: #0b1020; --panel: #151e32; --border: #293650; 
-    --text: #e8edf8; --accent: #55d6be; --danger: #ff5c5c; 
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
-  body { background-color: var(--bg); color: var(--text); padding: 20px; }
-  
-  header { margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
-  h1 { color: var(--accent); font-size: 24px; }
-  
-  .container { display: grid; grid-template-columns: 1fr 2fr; gap: 20px; }
-  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 20px; margin-bottom: 20px; }
-  .card h2 { font-size: 18px; margin-bottom: 15px; border-bottom: 1px solid var(--border); padding-bottom: 10px; color: var(--accent); }
-  
-  input, select, textarea { width: 100%; padding: 10px; margin-bottom: 10px; background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 5px; }
-  button { background: var(--accent); color: #000; border: none; padding: 10px 15px; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; transition: 0.2s; }
-  button:hover { opacity: 0.8; }
-  button.danger { background: var(--danger); color: #fff; }
-  
-  .program-item { background: var(--bg); border: 1px solid var(--border); padding: 10px; border-radius: 5px; margin-bottom: 10px; cursor: pointer; transition: 0.2s; }
-  .program-item:hover { border-color: var(--accent); }
-  
-  .finding-item { background: var(--bg); border-left: 4px solid var(--accent); padding: 15px; margin-bottom: 10px; border-radius: 5px; }
-  .finding-item h3 { font-size: 16px; margin-bottom: 5px; }
-  .badge { display: inline-block; padding: 3px 8px; border-radius: 12px; font-size: 12px; background: #2a3a5a; margin-right: 5px; }
-  .badge.medium { background: #ffaa00; color: #000; }
-  .badge.high { background: var(--danger); color: #fff; }
-  
-  pre { background: #000; padding: 15px; border-radius: 5px; overflow-x: auto; white-space: pre-wrap; font-size: 14px; margin-top: 10px; border: 1px solid var(--border); }
-  
-  .hidden { display: none !important; }
+:root{--bg:#080d18;--panel:#101a2b;--panel2:#142238;--line:#26364f;--text:#e8effb;--muted:#91a2bb;--teal:#58e0c1;--blue:#7da8ff;--red:#ff727e;--amber:#f5c46b;--radius:16px}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0%,#14243a 0,transparent 36%),var(--bg);color:var(--text);font:14px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
+button,input,select,textarea{font:inherit}button{cursor:pointer}.hidden{display:none!important}
+#login{min-height:100vh;display:grid;place-items:center;padding:22px}.login-card{width:min(430px,100%);background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:30px;box-shadow:0 24px 80px #0008}.brand{display:flex;align-items:center;gap:12px;font-size:22px;font-weight:800;letter-spacing:.2px}.brand-mark{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:linear-gradient(135deg,#55e2c1,#397ca5);color:#06111d;font-weight:900}.sub{color:var(--muted);margin:8px 0 24px}
+label{display:block;color:#b9c7d9;font-size:12px;margin:13px 0 6px}input,select,textarea{width:100%;background:#0a1322;border:1px solid var(--line);border-radius:10px;padding:11px 12px;color:var(--text);outline:none}input:focus,select:focus,textarea:focus{border-color:var(--teal)}textarea{min-height:88px;resize:vertical}.btn{border:0;border-radius:10px;padding:10px 14px;font-weight:700;background:var(--teal);color:#06131c}.btn:hover{filter:brightness(1.07)}.btn.secondary{background:#20314a;color:var(--text);border:1px solid var(--line)}.btn.danger{background:#592a39;color:#ffdce0}.btn.small{padding:7px 10px;font-size:12px}.btn:disabled{opacity:.45;cursor:not-allowed}.form-error{color:#ff9ba4;min-height:20px;margin-top:10px}
+#app{min-height:100vh;display:grid;grid-template-columns:250px 1fr}.sidebar{position:sticky;top:0;height:100vh;padding:22px 15px;background:#0b1423;border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:5}.side-brand{padding:0 10px 24px}.nav-label{font-size:10px;letter-spacing:1.5px;color:#657993;padding:15px 12px 7px}.nav{display:grid;gap:4px}.nav button{display:flex;gap:12px;align-items:center;text-align:left;background:transparent;border:1px solid transparent;color:#aebdd1;padding:11px 12px;border-radius:10px}.nav button:hover,.nav button.active{background:#17273d;color:var(--teal);border-color:#29445d}.nav .ico{width:20px;text-align:center;font-size:16px}.side-foot{margin-top:auto;color:#647790;font-size:11px;padding:12px}
+main{min-width:0;padding:25px clamp(16px,3vw,38px) 45px}.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:26px}.crumb{color:var(--muted);font-size:12px}.top-actions{display:flex;align-items:center;gap:10px}.user-pill{border:1px solid var(--line);background:#111e30;padding:8px 12px;border-radius:999px;color:#b8c7da}.mobile-menu{display:none}
+h1{font-size:26px;margin:0 0 5px;letter-spacing:-.5px}h2{font-size:16px;margin:0 0 15px}h3{font-size:14px;margin:0 0 8px}.lead{color:var(--muted);margin:0 0 23px}.grid{display:grid;gap:15px}.stats{grid-template-columns:repeat(4,minmax(0,1fr));margin:20px 0}.stat,.panel{background:linear-gradient(150deg,#132137,#0f1929);border:1px solid var(--line);border-radius:var(--radius);padding:18px;min-width:0}.stat .k{color:var(--muted);font-size:12px}.stat .v{font-size:27px;font-weight:800;margin-top:5px}.stat .hint{color:#71849d;font-size:11px;margin-top:4px}.cols{grid-template-columns:minmax(0,1.4fr) minmax(260px,.8fr)}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.muted{color:var(--muted)}.tiny{font-size:11px;color:var(--muted)}.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.stack{display:grid;gap:10px}.item{padding:13px;border:1px solid #26364b;background:#0c1727;border-radius:12px;margin:8px 0}.item-title{font-weight:700}.item-meta{font-size:11px;color:var(--muted);margin-top:4px}.pill{display:inline-flex;align-items:center;border-radius:999px;padding:3px 8px;font-size:10px;background:#1d3047;color:#b7cbe2;margin:2px}.pill.ok{background:#123b36;color:#80e8d1}.pill.warn{background:#48391d;color:#ffd78b}.pill.bad{background:#4b2632;color:#ffabb4}.empty{border:1px dashed #344761;border-radius:12px;padding:22px;text-align:center;color:#8093ad}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:12px}th,td{text-align:left;padding:11px 9px;border-bottom:1px solid #26364b;vertical-align:top}th{color:#8195b0;font-weight:600;white-space:nowrap}.actions{display:flex;gap:6px;flex-wrap:wrap}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.notice{border:1px solid #574629;background:#2b2417;color:#f2d69d;padding:13px;border-radius:12px;margin:12px 0}.success{border-color:#23594e;background:#102c29;color:#9ce8d8}.chatlog{height:360px;overflow:auto;border:1px solid var(--line);border-radius:12px;background:#091321;padding:12px;display:flex;flex-direction:column;gap:10px}.bubble{max-width:90%;padding:10px 12px;border-radius:12px;background:#1a2b42;white-space:pre-wrap}.bubble.me{align-self:flex-end;background:#12483f}.report{white-space:pre-wrap;overflow-wrap:anywhere;background:#080f1b;border:1px solid var(--line);padding:15px;border-radius:12px;max-height:65vh;overflow:auto}
+@media(max-width:900px){#app{grid-template-columns:1fr}.sidebar{position:fixed;left:-270px;width:250px;transition:left .2s;box-shadow:20px 0 50px #0008}.sidebar.open{left:0}.mobile-menu{display:inline-flex}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:1fr}}
+@media(max-width:520px){main{padding:18px 13px 35px}.stats{gap:9px}.stat{padding:13px}.stat .v{font-size:23px}.two{grid-template-columns:1fr}.topbar{align-items:flex-start}.user-pill{display:none}h1{font-size:22px}}
 </style>
 </head>
 <body>
-
-<header>
-  <h1>🛡️ HunterAI Dashboard</h1>
-  <span id="status-server" style="font-size: 14px;">Memeriksa server...</span>
-</header>
-
-<div class="container">
-  <!-- KOLOM KIRI: PROGRAM TARGET -->
-  <div>
-    <div class="card">
-      <h2>Tambah Program Target</h2>
-      <input type="text" id="prog-name" placeholder="Nama Program (cth: Widia Test)">
-      <input type="text" id="prog-scope" placeholder="Scope (cth: https://widia-utama.vercel.app)">
-      <label style="font-size: 14px; display: block; margin-bottom: 10px;">
-        <input type="checkbox" id="prog-auth" style="width: auto; margin-right: 5px;"> Saya memiliki izin (Authorized)
-      </label>
-      <button onclick="createProgram()">Simpan Program</button>
-    </div>
-
-    <div class="card">
-      <h2>Daftar Program</h2>
-      <div id="program-list">Belum ada program.</div>
-    </div>
-  </div>
-
-  <!-- KOLOM KANAN: FINDINGS & AI -->
-  <div>
-    <div class="card" id="findings-panel">
-      <h2 id="findings-title">Temuan Kerentanan</h2>
-      <p id="findings-empty" style="color: #888;">Pilih program di sebelah kiri untuk melihat temuan.</p>
-      <div id="findings-list"></div>
-    </div>
-
-    <div class="card hidden" id="report-panel">
-      <h2>Laporan Bug Bounty</h2>
-      <button onclick="document.getElementById('report-panel').classList.add('hidden')" style="margin-bottom: 10px; background: #444; color: white; width: auto;">Tutup Laporan</button>
-      <pre id="report-content"></pre>
-    </div>
-  </div>
+<section id="login">
+ <div class="login-card">
+  <div class="brand"><div class="brand-mark">H</div><div>HunterAI<span style="color:var(--teal)">.</span></div></div>
+  <p class="sub">Security Operations Console · akses administrator / pengguna terdaftar</p>
+  <form id="login-form">
+   <label for="api-token">HunterAI API Token</label><input id="api-token" type="password" autocomplete="off" placeholder="Masukkan HUNTERAI_API_TOKEN (jika dikonfigurasi)">
+   <label for="username">Username</label><input id="username" autocomplete="username" required>
+   <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>
+   <button class="btn" style="width:100%;margin-top:18px" type="submit">Masuk ke HunterAI</button>
+   <div id="login-error" class="form-error" role="alert"></div>
+  </form>
+  <p class="tiny">Akun administrator pertama harus dibuat di server melalui bootstrap_admin.py. Token API dan sesi hanya disimpan selama tab browser aktif.</p>
+ </div>
+</section>
+<div id="app" class="hidden">
+ <aside id="sidebar" class="sidebar">
+  <div class="side-brand"><div class="brand"><div class="brand-mark">H</div><div>HunterAI<span style="color:var(--teal)">.</span></div></div><div class="tiny" style="margin:8px 0 0 54px">SECURITY OPERATIONS</div></div>
+  <div class="nav-label">WORKSPACE</div>
+  <nav class="nav" id="nav">
+   <button class="active" data-page="overview"><span class="ico">◈</span> Ringkasan</button>
+   <button data-page="programs"><span class="ico">◎</span> Program & Scope</button>
+   <button data-page="scans"><span class="ico">⌁</span> Pemindaian</button>
+   <button data-page="assets"><span class="ico">◇</span> Inventaris Aset</button>
+   <button data-page="findings"><span class="ico">⚑</span> Temuan</button>
+   <button data-page="agent"><span class="ico">✳</span> AI Agent & Approval</button>
+   <button data-page="chat"><span class="ico">▤</span> AI Chat</button>
+   <button data-page="reports"><span class="ico">▧</span> Laporan</button>
+  </nav>
+  <div class="nav-label">INTEGRASI & ADMIN</div>
+  <nav class="nav">
+   <button data-page="whatsapp"><span class="ico">◉</span> WhatsApp</button>
+   <button data-page="settings"><span class="ico">⚙</span> Pengaturan</button>
+   <button data-page="audit"><span class="ico">≡</span> Audit Log</button>
+  </nav>
+  <div class="side-foot">HunterAI · API v1<br><span id="side-health">Memeriksa koneksi…</span></div>
+ </aside>
+ <main>
+  <header class="topbar">
+   <div class="row"><button class="btn secondary small mobile-menu" id="menu-toggle">☰</button><div><div class="crumb">HUNTERAI / <span id="crumb">OVERVIEW</span></div><div class="tiny" id="page-subtitle">Authorized security research workspace</div></div></div>
+   <div class="top-actions"><span id="server-state" class="pill">Memeriksa server</span><span class="user-pill" id="user-label">Pengguna</span><button class="btn secondary small" id="logout">Keluar</button></div>
+  </header>
+  <section id="view"></section>
+ </main>
 </div>
-
 <script>
-  const API_BASE = '/api/v1';
-  let currentProgramId = null;
-
-  // Cek Status Server saat halaman dimuat
-  fetch('/health').then(res => {
-    if(res.ok) document.getElementById('status-server').innerHTML = '🟢 Server Online';
-    else document.getElementById('status-server').innerHTML = '🔴 Server Error';
-  }).catch(() => document.getElementById('status-server').innerHTML = '🔴 Server Offline');
-
-  // 1. Ambil Daftar Program
-  async function loadPrograms() {
-    try {
-      const res = await fetch(`${API_BASE}/programs`);
-      const data = await res.json();
-      const list = document.getElementById('program-list');
-      
-      if (data.programs.length === 0) {
-        list.innerHTML = 'Belum ada program.';
-        return;
-      }
-
-      list.innerHTML = data.programs.map(p => `
-        <div class="program-item" onclick="loadFindings(${p.id}, '${p.name}')">
-          <strong>${p.name}</strong><br>
-          <small style="color: #888;">Scope: ${JSON.parse(p.in_scope).join(', ')}</small><br>
-          <small style="color: ${p.authorization_confirmed ? '#55d6be' : '#ff5c5c'};">
-            ${p.authorization_confirmed ? '✓ Authorized' : '✗ Unauthorized'}
-          </small>
-        </div>
-      `).join('');
-    } catch (e) { console.error(e); }
-  }
-
-  // 2. Buat Program Baru
-  async function createProgram() {
-    const name = document.getElementById('prog-name').value;
-    const scope = document.getElementById('prog-scope').value;
-    const isAuth = document.getElementById('prog-auth').checked;
-
-    if(!name || !scope) return alert('Nama dan Scope wajib diisi!');
-
-    try {
-      const res = await fetch(`${API_BASE}/programs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: name,
-          platform: 'Manual',
-          in_scope: [scope],
-          out_scope: [],
-          authorization_confirmed: isAuth
-        })
-      });
-      if(res.ok) {
-        alert('Program berhasil ditambahkan!');
-        document.getElementById('prog-name').value = '';
-        document.getElementById('prog-scope').value = '';
-        document.getElementById('prog-auth').checked = false;
-        loadPrograms();
-      } else {
-        alert('Gagal menambahkan program.');
-      }
-    } catch (e) { console.error(e); }
-  }
-
-  // 3. Ambil Temuan (Findings) berdasarkan Program
-  async function loadFindings(programId, programName) {
-    currentProgramId = programId;
-    document.getElementById('findings-title').innerText = `Temuan: ${programName}`;
-    document.getElementById('report-panel').classList.add('hidden');
-    
-    try {
-      const res = await fetch(`${API_BASE}/findings/${programId}`);
-      const data = await res.json();
-      const list = document.getElementById('findings-list');
-      const emptyMsg = document.getElementById('findings-empty');
-
-      if (data.findings.length === 0) {
-        list.innerHTML = '';
-        emptyMsg.style.display = 'block';
-        emptyMsg.innerText = 'Belum ada temuan untuk program ini.';
-        return;
-      }
-
-      emptyMsg.style.display = 'none';
-      list.innerHTML = data.findings.map(f => `
-        <div class="finding-item">
-          <h3>${f.title}</h3>
-          <div style="margin-bottom: 10px;">
-            <span class="badge ${f.severity.toLowerCase()}">${f.severity}</span>
-            <span class="badge">CVSS: ${f.cvss_score || 'N/A'}</span>
-            <span class="badge">${f.verification_status}</span>
-          </div>
-          <p style="font-size: 14px; color: #ccc; margin-bottom: 10px;">${f.description.substring(0, 150)}...</p>
-          
-          <div style="display: flex; gap: 10px;">
-            <button onclick="analyzeFinding(${f.id})" style="width: auto; background: #6b5b95; color: white;">🤖 Analyze AI</button>
-            <button onclick="getReport(${f.id})" style="width: auto; background: #444; color: white;">📄 Lihat Laporan</button>
-          </div>
-        </div>
-      `).join('');
-    } catch (e) { console.error(e); }
-  }
-
-  // 4. Jalankan Analisis AI
-  async function analyzeFinding(findingId) {
-    alert('Memanggil AI, mohon tunggu sebentar...');
-    try {
-      const res = await fetch(`${API_BASE}/findings/${findingId}/analyze`, { method: 'POST' });
-      if(res.ok) {
-        alert('Analisis AI Selesai!');
-        loadFindings(currentProgramId, document.getElementById('findings-title').innerText.replace('Temuan: ', ''));
-      } else {
-        const err = await res.json();
-        alert('Gagal: ' + err.detail);
-      }
-    } catch (e) { console.error(e); }
-  }
-
-  // 5. Ambil Laporan Markdown
-  async function getReport(findingId) {
-    try {
-      const res = await fetch(`${API_BASE}/findings/${findingId}/report`);
-      const markdown = await res.text();
-      
-      document.getElementById('report-content').innerText = markdown;
-      document.getElementById('report-panel').classList.remove('hidden');
-      document.getElementById('report-panel').scrollIntoView({ behavior: 'smooth' });
-    } catch (e) { console.error(e); }
-  }
-
-  // Jalankan saat halaman dibuka
-  loadPrograms();
+const API='/api/v1';
+const state={apiToken:sessionStorage.getItem('hunterai_api_token')||'',session:sessionStorage.getItem('hunterai_session')||'',user:null,programs:[],findings:[],scans:[],assets:[],tasks:[],approvals:[],page:'overview',selectedProgram:null};
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pretty=v=>v==null?'—':String(v);
+function headers(extra={}){const h={'X-HunterAI-Token':state.apiToken,...extra};if(state.session)h.Authorization='Bearer '+state.session;return h}
+async function api(path,opts={}){const res=await fetch(API+path,{...opts,headers:headers(opts.headers||{})});let data;const type=res.headers.get('content-type')||'';data=type.includes('application/json')?await res.json():await res.text();if(!res.ok){const msg=typeof data==='string'?data:(data.detail||JSON.stringify(data));throw new Error(res.status+' · '+msg)}return data}
+function setError(id,msg){$(id).textContent=msg||''}
+async function health(){try{const r=await fetch('/health');$('server-state').textContent=r.ok?'SERVER ONLINE':'SERVER ERROR';$('server-state').className='pill '+(r.ok?'ok':'bad');$('side-health').textContent=r.ok?'API aktif':'API bermasalah'}catch{$('server-state').textContent='SERVER OFFLINE';$('server-state').className='pill bad';$('side-health').textContent='Tidak terhubung'}}
+$('login-form').addEventListener('submit',async e=>{e.preventDefault();setError('login-error','Memverifikasi akun…');state.apiToken=$('api-token').value.trim();try{const data=await api('/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('username').value.trim(),password:$('password').value})});state.session=data.access_token;state.user=data.user;sessionStorage.setItem('hunterai_api_token',state.apiToken);sessionStorage.setItem('hunterai_session',state.session);await enterApp()}catch(err){setError('login-error',err.message)}});
+async function enterApp(){try{const me=await api('/auth/me');state.user=me.user;$('login').classList.add('hidden');$('app').classList.remove('hidden');$('user-label').textContent=state.user.username+' · '+state.user.role;await health();await refreshCore();render('overview')}catch(err){setError('login-error',err.message);state.session='';sessionStorage.removeItem('hunterai_session');$('login').classList.remove('hidden');$('app').classList.add('hidden')}}
+async function refreshCore(){const jobs=[['programs',()=>api('/programs')],['findings',()=>api('/findings')],['scans',()=>api('/scans')],['tasks',()=>api('/agent/tasks')],['approvals',()=>api('/agent/approvals')]];await Promise.all(jobs.map(async([k,fn])=>{try{const d=await fn();state[k]=d[k]||[]}catch(e){state[k]=[];console.warn(k,e.message)}}))}
+$('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}catch{}state.session='';state.user=null;sessionStorage.removeItem('hunterai_session');$('app').classList.add('hidden');$('login').classList.remove('hidden');setError('login-error','Sesi telah diakhiri.')};
+document.querySelectorAll('.nav').forEach(nav=>nav.addEventListener('click',e=>{const b=e.target.closest('button[data-page]');if(b)render(b.dataset.page)}));
+document.querySelectorAll('.nav button[data-page]').forEach(b=>b.addEventListener('click',()=>{$('sidebar').classList.remove('open')}));
+$('menu-toggle').onclick=()=>$('sidebar').classList.toggle('open');
+function pageHead(title,desc){return '<div><h1>'+title+'</h1><p class="lead">'+desc+'</p></div>'}
+function panel(title,body,extra=''){return '<section class="panel"><div class="panel-head"><h2>'+title+'</h2>'+extra+'</div>'+body+'</section>'}
+function empty(msg){return '<div class="empty">'+esc(msg)+'</div>'}
+function programOptions(){return state.programs.map(p=>'<option value="'+p.id+'">'+esc(p.name)+' (#'+p.id+')</option>').join('')}
+function render(page){state.page=page;document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('crumb').textContent=page.toUpperCase();const names={overview:'Ringkasan operasi',programs:'Kelola program yang memiliki izin tertulis',scans:'Pantau pekerjaan pemindaian terotorisasi',assets:'Aset yang tercatat dari program',findings:'Sinyal keamanan yang perlu verifikasi manusia',agent:'Tugas agent dan gerbang persetujuan',chat:'Asisten AI untuk analisis',reports:'Laporan temuan',whatsapp:'Integrasi WhatsApp Web',settings:'Konfigurasi layanan AI',audit:'Jejak aktivitas sistem'};$('page-subtitle').textContent=names[page]||'';const v=$('view');const map={overview:overview,programs:programs,scans:scans,assets:assets,findings:findings,agent:agent,chat:chat,reports:reports,whatsapp:whatsapp,settings:settings,audit:audit};v.innerHTML=map[page]();bindPage(page)}
+function overview(){const authorized=state.programs.filter(p=>p.authorization_confirmed).length;const active=state.scans.filter(s=>['running','queued','pending'].includes(String(s.status).toLowerCase())).length;const unverified=state.findings.filter(f=>String(f.verification_status).toLowerCase()==='unverified').length;return pageHead('Pusat Operasi','Ikhtisar data langsung dari backend HunterAI. Tidak ada data contoh.')+'<div class="grid stats"><div class="stat"><div class="k">PROGRAM TERCATAT</div><div class="v">'+state.programs.length+'</div><div class="hint">'+authorized+' dengan otorisasi dikonfirmasi</div></div><div class="stat"><div class="k">SCAN TERCATAT</div><div class="v">'+state.scans.length+'</div><div class="hint">'+active+' pekerjaan aktif / antre</div></div><div class="stat"><div class="k">TEMUAN</div><div class="v">'+state.findings.length+'</div><div class="hint">'+unverified+' menunggu verifikasi</div></div><div class="stat"><div class="k">APPROVAL MENUNGGU</div><div class="v">'+state.approvals.filter(a=>String(a.status).toLowerCase()==='pending').length+'</div><div class="hint">Perlu keputusan operator</div></div></div><div class="grid cols">'+panel('Program terbaru',state.programs.length?state.programs.slice(0,5).map(p=>'<div class="item"><div class="item-title">'+esc(p.name)+'</div><div class="item-meta">'+esc(p.platform)+' · '+(p.authorization_confirmed?'<span class="pill ok">Authorized</span>':'<span class="pill bad">Belum terotorisasi</span>')+'</div></div>').join(''):empty('Belum ada program di database.'))+panel('Aktivitas scan terbaru',state.scans.length?state.scans.slice(0,5).map(s=>'<div class="item"><div class="item-title">Scan #'+s.id+' · Program #'+s.program_id+'</div><div class="item-meta">'+esc(s.scan_type)+' · '+esc(s.status)+' · '+esc(s.created_at||'')+'</div></div>').join(''):empty('Belum ada scan tercatat.'))+'</div><div class="row" style="margin-top:16px"><button class="btn" data-go="programs">Kelola program</button><button class="btn secondary" data-go="scans">Lihat pemindaian</button><button class="btn secondary" id="refresh-all">↻ Perbarui data</button></div>'}
+function programs(){return pageHead('Program & Scope','Daftarkan hanya target yang berada dalam ruang lingkup izin tertulis.')+'<div class="grid cols"><div>'+panel('Tambah program','<form id="program-form"><label>Nama program</label><input name="name" required maxlength="200" placeholder="Nama program / organisasi"><label>Platform</label><input name="platform" value="Manual"><label>Policy URL (opsional)</label><input name="policy_url" type="url" placeholder="https://..."><label>In-scope (satu host / URL per baris)</label><textarea name="in_scope" required placeholder="https://example.com"></textarea><label>Out-of-scope (satu host / URL per baris)</label><textarea name="out_scope"></textarea><label class="row"><input name="authorized" type="checkbox" style="width:auto"> Saya mengonfirmasi izin tertulis dan scope resmi tersedia</label><button class="btn" type="submit">Simpan program</button><p class="tiny" id="program-msg"></p></form>')+'</div><div>'+panel('Daftar program',state.programs.length?state.programs.map(p=>'<div class="item"><div class="item-title">'+esc(p.name)+'</div><div class="item-meta">'+esc(p.platform)+' · ID '+p.id+'</div><div style="margin:8px 0">'+(p.authorization_confirmed?'<span class="pill ok">Otorisasi dikonfirmasi</span>':'<span class="pill bad">Tidak diotorisasi</span>')+'</div><div class="tiny">In scope: '+esc((p.in_scope||[]).join(', '))+'</div><div class="actions" style="margin-top:9px"><button class="btn small secondary" data-assets="'+p.id+'">Aset</button><button class="btn small secondary" data-program-scans="'+p.id+'">Scan</button></div></div>').join(''):empty('Database belum memiliki program.'))+'</div></div>'}
+function scans(){return pageHead('Pemindaian','Mulai hanya pada program yang otorisasinya sudah dikonfirmasi.')+'<div class="grid cols"><div>'+panel('Mulai scan','<form id="scan-form"><label>Program</label><select name="program_id" required><option value="">Pilih program</option>'+programOptions()+'</select><label>Jenis scan</label><select name="scan_type"><option value="passive_recon">Passive recon — pasif</option><option value="web_headers">Web headers — low impact</option><option value="full_authorized">Full authorized — terbatas</option></select><div class="notice">Pastikan scope dan izin tertulis sudah diperiksa. Hasil scanner adalah sinyal belum terverifikasi.</div><button class="btn">Mulai pemindaian</button><p id="scan-msg" class="tiny"></p></form>')+'</div><div>'+panel('Riwayat scan',state.scans.length?state.scans.map(s=>'<div class="item"><b>Scan #'+s.id+'</b><div class="item-meta">Program #'+s.program_id+' · '+esc(s.scan_type)+' · '+esc(s.status)+'</div><div class="actions" style="margin-top:8px"><button class="btn small secondary" data-scan-logs="'+s.id+'">Log</button></div></div>').join(''):empty('Belum ada scan.'))+'</div></div><div id="scan-detail" style="margin-top:14px"></div>'}
+function findings(){return pageHead('Temuan keamanan','Semua temuan harus ditinjau dan diverifikasi manusia sebelum dilaporkan sebagai kerentanan.')+panel('Daftar temuan',state.findings.length?'<div class="table-wrap"><table><thead><tr><th>ID / Judul</th><th>Program</th><th>Severity</th><th>Status</th><th>Aksi</th></tr></thead><tbody>'+state.findings.map(f=>'<tr><td><b>#'+f.id+' '+esc(f.title)+'</b><div class="tiny">'+esc((f.description||'').slice(0,150))+'</div></td><td>'+f.program_id+'</td><td>'+esc(f.severity)+'</td><td><span class="pill warn">'+esc(f.verification_status)+'</span></td><td><div class="actions"><button class="btn small secondary" data-analyze="'+f.id+'">Analisis AI</button><button class="btn small secondary" data-report="'+f.id+'">Laporan</button></div></td></tr>').join('')+'</tbody></table></div>':empty('Belum ada temuan di database.'))+'<div id="finding-result" style="margin-top:14px"></div>'}
+function assets(){return pageHead('Inventaris aset','Aset yang tersimpan pada program terpilih.')+'<div class="panel"><label>Pilih program</label><select id="asset-program"><option value="">Pilih program</option>'+programOptions()+'</select><div id="asset-content" style="margin-top:15px">'+empty('Pilih program untuk memuat aset.')+'</div></div>'}
+function agent(){return pageHead('AI Agent & Approval','Tugas agent dipantau dan tindakan sensitif tetap memerlukan persetujuan.')+'<div class="grid cols"><div>'+panel('Buat tugas agent','<form id="task-form"><label>Program</label><select name="program_id"><option value="">Pilih program</option>'+programOptions()+'</select><label>Jenis tugas</label><input name="task_type" required maxlength="80" placeholder="Contoh: passive_recon_review"><button class="btn">Buat tugas</button><p id="task-msg" class="tiny"></p></form>')+panel('Daftar tugas',state.tasks.length?state.tasks.map(t=>'<div class="item"><b>Tugas #'+t.id+'</b><div class="item-meta">Program #'+t.program_id+' · '+esc(t.task_type)+' · '+esc(t.status)+'</div></div>').join(''):empty('Belum ada tugas agent.'))+'</div><div>'+panel('Persetujuan',state.approvals.length?state.approvals.map(a=>'<div class="item"><b>Approval #'+a.id+'</b><div class="item-meta">'+esc(a.task_type||a.action||'Tindakan')+' · '+esc(a.status)+'</div>'+(String(a.status).toLowerCase()==='pending'?'<div class="actions" style="margin-top:8px"><button class="btn small" data-decision="'+a.id+'" data-value="approve">Setujui</button><button class="btn small danger" data-decision="'+a.id+'" data-value="reject">Tolak</button></div>':'')+'</div>').join(''):empty('Tidak ada approval tercatat.'))+'</div></div>'}
+function chat(){return pageHead('AI Chat','Kirim pertanyaan ke provider AI yang dikonfigurasi pada backend.')+'<div class="panel"><div class="chatlog" id="chatlog"><div class="bubble">HunterAI siap menerima pertanyaan. Jawaban AI bersifat bantuan analisis, bukan bukti kerentanan.</div></div><form id="chat-form" class="row" style="margin-top:12px"><input name="message" required placeholder="Tulis pertanyaan..." style="flex:1"><button class="btn">Kirim</button></form><p id="chat-msg" class="tiny"></p></div>'}
+function reports(){return pageHead('Laporan','Buka laporan yang dibuat dari data temuan tersimpan.')+panel('Pilih temuan',state.findings.length?'<div class="row"><select id="report-select" style="flex:1"><option value="">Pilih temuan</option>'+state.findings.map(f=>'<option value="'+f.id+'">#'+f.id+' · '+esc(f.title)+'</option>').join('')+'</select><button class="btn" id="open-report">Buka laporan</button></div><div id="report-body" style="margin-top:14px"></div>':empty('Belum ada temuan untuk dibuatkan laporan.'))}
+function whatsapp(){return pageHead('WhatsApp Web','Halaman integrasi WhatsApp akan menggunakan pairing QR dari sesi WhatsApp Web.')+'<div class="panel"><div class="notice">Integrasi WhatsApp Web belum tersedia pada backend saat ini. Belum ada QR login, sesi, atau pengiriman pesan yang aktif.</div><h2>Status integrasi</h2><div class="row"><span class="pill warn">Belum terintegrasi</span><span class="muted">Tidak terhubung ke akun WhatsApp</span></div><p class="muted" style="margin-top:14px">UI ini sengaja tidak menampilkan QR palsu. Pairing yang sebenarnya memerlukan service WhatsApp Web, dependensi runtime, penyimpanan sesi terenkripsi/terbatas, endpoint status dan QR, serta pengujian pada server. Sebelum membuat fitur kirim pesan, tentukan apakah WhatsApp hanya untuk notifikasi HunterAI atau juga untuk mengirim pesan dari dashboard.</p><div class="tiny">Catatan: otomasi WhatsApp Web bukan WhatsApp Business Cloud API resmi dan dapat memiliki risiko kompatibilitas maupun pembatasan akun.</div></div>'}
+function settings(){return pageHead('Pengaturan','Status provider AI dibaca dari konfigurasi backend. Rahasia tidak ditampilkan utuh.')+'<div class="grid cols"><div class="panel" id="provider-card">Memuat status provider…</div><div class="panel"><h2>Keamanan sesi</h2><p class="muted">Shared API token dan bearer session disimpan di sessionStorage browser, tidak di localStorage. Keluar untuk menghapus sesi dari tab ini. Gunakan HTTPS untuk akses jarak jauh.</p><div class="notice">Jangan membagikan token API, password, atau file database kepada pihak lain.</div></div></div>'}
+function audit(){return pageHead('Audit Log','Riwayat aktivitas yang dicatat backend untuk keperluan penelusuran.')+'<div class="panel" id="audit-list">Memuat audit log…</div>'}
+async function bindPage(page){document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>render(b.dataset.go));$('refresh-all')?.addEventListener('click',async()=>{await refreshCore();render('overview')});
+$('program-form')?.addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target);try{await api('/programs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.get('name'),platform:f.get('platform'),policy_url:f.get('policy_url')||null,in_scope:String(f.get('in_scope')).split('\n').map(x=>x.trim()).filter(Boolean),out_scope:String(f.get('out_scope')).split('\n').map(x=>x.trim()).filter(Boolean),authorization_confirmed:f.get('authorized')==='on'})});$('program-msg').textContent='Program berhasil disimpan.';await refreshCore();render('programs')}catch(err){$('program-msg').textContent=err.message}});
+document.querySelectorAll('[data-assets]').forEach(b=>b.onclick=()=>{render('assets');setTimeout(()=>{$('asset-program').value=b.dataset.assets;$('asset-program').dispatchEvent(new Event('change'))},0)});
+document.querySelectorAll('[data-program-scans]').forEach(b=>b.onclick=()=>render('scans'));
+$('scan-form')?.addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target);try{const d=await api('/scans/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({program_id:Number(f.get('program_id')),scan_type:f.get('scan_type')})});$('scan-msg').textContent='Scan dibuat: #'+d.scan_job_id;await refreshCore()}catch(err){$('scan-msg').textContent=err.message}});
+document.querySelectorAll('[data-scan-logs]').forEach(b=>b.onclick=async()=>{try{const d=await api('/scans/'+b.dataset.scanLogs+'/logs');$('scan-detail').innerHTML='<div class="panel"><h2>Log scan #'+b.dataset.scanLogs+'</h2><pre class="report">'+esc((d.logs||[]).map(x=>x.created_at+' '+x.message).join('\n')||'Tidak ada log')+'</pre></div>'}catch(e){$('scan-detail').textContent=e.message}});
+document.querySelectorAll('[data-analyze]').forEach(b=>b.onclick=async()=>{const out=$('finding-result');out.textContent='Analisis AI berjalan…';try{const d=await api('/findings/'+b.dataset.analyze+'/analyze',{method:'POST'});out.innerHTML='<div class="panel"><h2>Hasil analisis AI</h2><pre class="report">'+esc(JSON.stringify(d.ai_analysis||d,null,2))+'</pre></div>'}catch(e){out.textContent=e.message}});
+document.querySelectorAll('[data-report]').forEach(b=>b.onclick=()=>openReport(b.dataset.report,'finding-result'));
+$('asset-program')?.addEventListener('change',async e=>{const id=e.target.value;if(!id)return;const el=$('asset-content');el.textContent='Memuat aset…';try{const d=await api('/programs/'+id+'/assets');el.innerHTML=(d.assets||[]).length?d.assets.map(a=>'<div class="item"><b>'+esc(a.asset_url)+'</b><div class="item-meta">'+esc(a.asset_type)+' · '+esc(a.status||'')+'</div></div>').join(''):empty('Tidak ada aset tercatat untuk program ini.')}catch(err){el.textContent=err.message}});
+$('task-form')?.addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target);try{await api('/agent/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({program_id:Number(f.get('program_id')),task_type:f.get('task_type')})});$('task-msg').textContent='Tugas berhasil dibuat.';await refreshCore();render('agent')}catch(err){$('task-msg').textContent=err.message}});
+document.querySelectorAll('[data-decision]').forEach(b=>b.onclick=async()=>{if(!confirm('Konfirmasi keputusan '+b.dataset.value+' untuk approval #'+b.dataset.decision+'?'))return;try{await api('/agent/approvals/'+b.dataset.decision+'/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:b.dataset.value})});await refreshCore();render('agent')}catch(e){alert(e.message)}});
+$('chat-form')?.addEventListener('submit',async e=>{e.preventDefault();const input=e.target.message;const message=input.value.trim();if(!message)return;const log=$('chatlog');log.insertAdjacentHTML('beforeend','<div class="bubble me">'+esc(message)+'</div>');input.value='';try{const d=await api('/ai/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message})});log.insertAdjacentHTML('beforeend','<div class="bubble">'+esc(d.reply||d.response||JSON.stringify(d))+'</div>')}catch(err){log.insertAdjacentHTML('beforeend','<div class="bubble">'+esc(err.message)+'</div>')}log.scrollTop=log.scrollHeight});
+$('open-report')?.addEventListener('click',()=>{const id=$('report-select').value;if(id)openReport(id,'report-body')});
+if(page==='settings'){try{const d=await api('/settings');$('provider-card').innerHTML='<h2>Provider AI</h2><div class="item"><div class="item-title">'+esc(d.provider)+'</div><div class="item-meta">Model: '+esc(d.model||'Default')+'</div><div class="item-meta">API key: '+(d.api_key_set?'Terkonfigurasi ('+esc(d.api_key)+')':'Belum diatur')+'</div><span class="pill '+(d.ready?'ok':'warn')+'">'+(d.ready?'Ready':'Belum siap')+'</span></div>'}catch(e){$('provider-card').textContent=e.message}}
+if(page==='audit'){try{const d=await api('/audit-logs?limit=100');$('audit-list').innerHTML=(d.logs||[]).length?'<div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Actor</th><th>Aktivitas</th><th>Detail</th></tr></thead><tbody>'+d.logs.map(x=>'<tr><td>'+esc(x.created_at)+'</td><td>'+esc(x.actor)+'</td><td>'+esc(x.action)+'</td><td>'+esc(x.details)+'</td></tr>').join('')+'</tbody></table></div>':empty('Belum ada audit log.')}catch(e){$('audit-list').textContent=e.message}}
+}
+async function openReport(id,target){const el=$(target);el.textContent='Memuat laporan…';try{const d=await api('/findings/'+id+'/report');el.innerHTML='<pre class="report">'+esc(d)+'</pre>'}catch(e){el.textContent=e.message}}
+(async()=>{await health();if(state.session&&state.apiToken){try{await enterApp()}catch{}}else if(state.session&&!state.apiToken){state.session='';sessionStorage.removeItem('hunterai_session')}})();
 </script>
 </body>
 </html>
