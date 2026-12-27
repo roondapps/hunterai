@@ -38,6 +38,7 @@ from ai_service import analyze_program_with_provider, chat_with_provider, analyz
 from intelligence import analyze_program
 from database import initialize_database, get_connection
 from scope_policy import ScopePolicy
+from scan_guard import assert_scan_job_authorized
 from network_safety import UnsafeTargetError, resolve_public_target, safe_get
 from asset_inventory import AssetInventoryError, add_asset, list_assets, delete_asset
 from finding_management import (
@@ -536,6 +537,9 @@ def perform_scan(program_id: int, scan_job_id: int):
                 add_log("[X] Program tidak ditemukan; pekerjaan dibatalkan.")
                 return
 
+            # The queue may have waited while authorization or scope changed.
+            # Re-read persisted policy in the worker, not only in the HTTP request.
+            policy = assert_scan_job_authorized(program_id, scan_job_id)
             raw_in_scope = json.loads(program["in_scope"])
             raw_out_scope = json.loads(program["out_scope"])
             policy = ScopePolicy.from_lists(raw_in_scope, raw_out_scope)
@@ -563,7 +567,12 @@ def perform_scan(program_id: int, scan_job_id: int):
                 return
 
             for base_url in scan_seeds:
+                # Authorization may be revoked while this background job is running.
+                policy = assert_scan_job_authorized(program_id, scan_job_id)
                 is_wildcard_root = base_url in wildcard_roots
+                if not is_wildcard_root and not policy.is_allowed_url(base_url):
+                    add_log("[-] Target removido do scope durante a execução; dilewati.")
+                    continue
                 domain = urlparse(base_url).hostname
                 if not domain:
                     add_log(f"[-] Scope tidak valid dan dilewati: {base_url}")
@@ -649,6 +658,10 @@ def perform_scan(program_id: int, scan_job_id: int):
                 )
                 for target_url in targets_to_assess:
                     try:
+                        policy = assert_scan_job_authorized(program_id, scan_job_id)
+                        if not policy.is_allowed_url(target_url):
+                            add_log("[-] Target tidak lagi diizinkan oleh scope terbaru; dilewati.")
+                            continue
                         resolve_public_target(target_url)
                     except UnsafeTargetError as exc:
                         add_log(f"[-] Target diblokir sebelum scanner dijalankan: {exc}")
