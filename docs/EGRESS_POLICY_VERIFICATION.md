@@ -15,4 +15,4 @@ sudo iptables -S DOCKER-USER
 sudo iptables -S HUNTERAI_EGRESS
 ~~~
 
-This check validates IPv4 rule presence and ordering only. It does not prove provider reachability, IPv6 filtering, persistence after Docker/host restart, or application-level behavior. It is not a substitute for a controlled deployment test. CI uses a mocked iptables command and never changes host firewall state.
+The Compose `private` network explicitly sets `enable_ipv6: false`; a regression test protects that setting. This prevents the app from receiving IPv6 connectivity through this Compose network. If IPv6 is enabled later, implement and validate a corresponding IPv6 egress policy before deployment. This check validates IPv4 rule presence and ordering only. It does not prove provider reachability, IPv6 filtering, persistence after Docker/host restart, or application-level behavior. It is not a substitute for a controlled deployment test. CI uses a mocked iptables command and never changes host firewall state.
