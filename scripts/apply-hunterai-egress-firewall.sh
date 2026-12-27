@@ -6,7 +6,7 @@ set -euo pipefail
 APP_IPV4="172.30.0.3"
 CHAIN="HUNTERAI_EGRESS"
 GUARD_COMMENT="HUNTERAI_EGRESS_REBUILD_GUARD"
-IPTABLES_BIN="iptables"
+IPTABLES_BIN="${IPTABLES_BIN:-iptables}"
 DRY_RUN=0
 
 if (( $# == 1 )); then
@@ -53,16 +53,10 @@ else
   run_iptables -N "$CHAIN"
 fi
 
-# Install a temporary fail-closed guard before changing the live policy chain.
-# If any later command fails, this DROP remains in DOCKER-USER and prevents
-# the app from escaping through a partially rebuilt or empty chain.
-if [[ "$DRY_RUN" -eq 1 ]]; then
-  run_iptables -I DOCKER-USER 1 -s "$APP_IPV4/32" -m comment --comment "$GUARD_COMMENT" -j DROP
-else
-  if ! "$IPTABLES_BIN" -C DOCKER-USER -s "$APP_IPV4/32" -m comment --comment "$GUARD_COMMENT" -j DROP >/dev/null 2>&1; then
-    "$IPTABLES_BIN" -I DOCKER-USER 1 -s "$APP_IPV4/32" -m comment --comment "$GUARD_COMMENT" -j DROP
-  fi
-fi
+# Always put a fresh fail-closed guard at position 1. A guard left by an
+# interrupted prior run may exist below an earlier ACCEPT/RETURN rule; merely
+# checking for its existence would not make the rebuild fail-closed.
+run_iptables -I DOCKER-USER 1 -s "$APP_IPV4/32" -m comment --comment "$GUARD_COMMENT" -j DROP
 
 run_iptables -F "$CHAIN"
 
@@ -94,20 +88,20 @@ run_iptables -A "$CHAIN" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 run_iptables -A "$CHAIN" -p tcp -m multiport --dports 80,443 -j ACCEPT
 run_iptables -A "$CHAIN" -j DROP
 
-# Put the complete policy ahead of the temporary guard, then remove the guard.
-# The jump is added only once, so repeated executions do not accumulate rules.
+# Put the complete policy ahead of the temporary guard, then remove every
+# guard copy (including leftovers from interrupted earlier executions).
 if [[ "$DRY_RUN" -eq 1 ]]; then
   run_iptables -D DOCKER-USER -s "$APP_IPV4/32" -j "$CHAIN"
   run_iptables -I DOCKER-USER 1 -s "$APP_IPV4/32" -j "$CHAIN"
   run_iptables -D DOCKER-USER -s "$APP_IPV4/32" -m comment --comment "$GUARD_COMMENT" -j DROP
   echo "Dry run complete; no firewall changes were made."
 else
-  # With the guard still active, remove any stale/duplicate jumps and install
-  # exactly one jump at position 1 so host rules cannot precede this policy.
   while "$IPTABLES_BIN" -C DOCKER-USER -s "$APP_IPV4/32" -j "$CHAIN" >/dev/null 2>&1; do
     "$IPTABLES_BIN" -D DOCKER-USER -s "$APP_IPV4/32" -j "$CHAIN"
   done
   "$IPTABLES_BIN" -I DOCKER-USER 1 -s "$APP_IPV4/32" -j "$CHAIN"
-  "$IPTABLES_BIN" -D DOCKER-USER -s "$APP_IPV4/32" -m comment --comment "$GUARD_COMMENT" -j DROP
+  while "$IPTABLES_BIN" -C DOCKER-USER -s "$APP_IPV4/32" -m comment --comment "$GUARD_COMMENT" -j DROP >/dev/null 2>&1; do
+    "$IPTABLES_BIN" -D DOCKER-USER -s "$APP_IPV4/32" -m comment --comment "$GUARD_COMMENT" -j DROP
+  done
   echo "HunterAI app egress policy applied to $APP_IPV4."
 fi
