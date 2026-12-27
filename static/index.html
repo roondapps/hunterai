@@ -208,13 +208,13 @@
       emptyMsg.style.display = 'none';
       list.innerHTML = data.findings.map(f => `
         <div class="finding-item">
-          <h3>${f.title}</h3>
+          <h3>${escapeHTML(f.title)}</h3>
           <div style="margin-bottom: 10px;">
-            <span class="badge ${f.severity.toLowerCase()}">${f.severity}</span>
+            <span class="badge ${escapeHTML(String(f.severity).toLowerCase())}">${escapeHTML(f.severity)}</span>
             <span class="badge">CVSS: ${f.cvss_score || 'N/A'}</span>
-            <span class="badge">${f.verification_status}</span>
+            <span class="badge">${escapeHTML(f.verification_status)}</span>
           </div>
-          <p style="font-size: 14px; color: #ccc; margin-bottom: 10px;">${f.description.substring(0, 150)}...</p>
+          <p style="font-size: 14px; color: #ccc; margin-bottom: 10px;">${escapeHTML(String(f.description || "").substring(0, 150))}...</p>
           
           <div style="display: flex; gap: 10px;">
             <button onclick="analyzeFinding(${f.id})" style="width: auto; background: #6b5b95; color: white;">🤖 Analyze AI</button>
