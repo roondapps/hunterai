@@ -101,6 +101,39 @@ class EgressFirewallScriptTests(unittest.TestCase):
             self.assertLess(policy_jump, guard_remove)
             self.assertFalse(guard_state.exists())
 
+    def test_failed_rebuild_keeps_drop_guard_installed(self):
+        if os.geteuid() != 0 and shutil.which("sudo") is None:
+            self.skipTest("requires root or passwordless sudo to exercise the apply path")
+        with tempfile.TemporaryDirectory() as directory:
+            temp = Path(directory)
+            fake = temp / "iptables"
+            log = temp / "iptables.log"
+            guard_state = temp / "guard-present"
+            fake.write_text(
+                "#!/usr/bin/env bash\n"
+                f'printf "%s\\n" "$*" >> "{log}"\n'
+                'if [[ "$1" == "-N" ]]; then exit 1; fi\n'
+                'if [[ "$1" == "-S" ]]; then exit 0; fi\n'
+                f'if [[ "$1" == "-I" && "$*" == *HUNTERAI_EGRESS_REBUILD_GUARD* ]]; then touch "{guard_state}"; fi\n'
+                'if [[ "$1" == "-F" ]]; then exit 42; fi\n'
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            fake.chmod(0o755)
+            command = ["bash", str(SCRIPT)]
+            env = os.environ.copy()
+            env["IPTABLES_BIN"] = str(fake)
+            if os.geteuid() != 0:
+                command = ["sudo", "-n", "env", f"IPTABLES_BIN={fake}", *command]
+            result = subprocess.run(command, capture_output=True, text=True, env=env, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue(guard_state.exists(), "DROP guard must remain after a failed rebuild")
+            calls = log.read_text(encoding="utf-8").splitlines()
+            guard_insert = next(i for i, call in enumerate(calls) if call.startswith("-I DOCKER-USER 1") and "HUNTERAI_EGRESS_REBUILD_GUARD" in call)
+            chain_flush = next(i for i, call in enumerate(calls) if call == "-F HUNTERAI_EGRESS")
+            self.assertLess(guard_insert, chain_flush)
+            self.assertFalse(any(call.startswith("-D DOCKER-USER") and "HUNTERAI_EGRESS_REBUILD_GUARD" in call for call in calls))
+
     def test_dry_run_is_non_mutating_and_does_not_need_root(self):
         self.assertTrue(self.lines[0].startswith("iptables -N HUNTERAI_EGRESS"))
         self.assertIn("Dry run complete; no firewall changes were made.", self.result.stdout)
