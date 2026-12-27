@@ -130,7 +130,7 @@ class EgressFirewallScriptTests(unittest.TestCase):
 
     def test_compose_private_network_explicitly_disables_ipv6(self):
         compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-        self.assertIn("  private:\\n    enable_ipv6: false\\n", compose)
+        self.assertRegex(compose, r"(?m)^  private:\n    enable_ipv6: false$")
         self.assertNotIn("    enable_ipv6: true\\n", compose)
 
 
