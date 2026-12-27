@@ -110,13 +110,13 @@ class EgressFirewallScriptTests(unittest.TestCase):
             log = temp / "iptables.log"
             guard_state = temp / "guard-present"
             fake.write_text(
-                "#!/usr/bin/env bash\\n"
-                f'printf "%s\\\\n" "$*" >> "{log}"\\n'
-                'if [[ "$1" == "-N" ]]; then exit 1; fi\\n'
-                'if [[ "$1" == "-S" ]]; then exit 0; fi\\n'
-                f'if [[ "$1" == "-I" && "$*" == *HUNTERAI_EGRESS_REBUILD_GUARD* ]]; then touch "{guard_state}"; fi\\n'
-                'if [[ "$1" == "-F" ]]; then exit 42; fi\\n'
-                "exit 0\\n",
+                "#!/usr/bin/env bash\n"
+                f'printf "%s\\\n" "$*" >> "{log}"\n'
+                'if [[ "$1" == "-N" ]]; then exit 1; fi\n'
+                'if [[ "$1" == "-S" ]]; then exit 0; fi\n'
+                f'if [[ "$1" == "-I" && "$*" == *HUNTERAI_EGRESS_REBUILD_GUARD* ]]; then touch "{guard_state}"; fi\n'
+                'if [[ "$1" == "-F" ]]; then exit 42; fi\n'
+                "exit 0\n",
                 encoding="utf-8",
             )
             fake.chmod(0o755)
