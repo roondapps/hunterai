@@ -1024,6 +1024,17 @@ def get_http_traffic(scan_id: int):
         rows = conn.execute("SELECT * FROM http_traffic WHERE scan_job_id = ? ORDER BY id ASC", (scan_id,)).fetchall()
     return {"traffic": [dict(r) for r in rows]}
 
+@app.get("/api/v1/scans/types")
+def list_scan_types():
+    """Expose the supported scan modes and their bounded behavior."""
+    return {
+        "scan_types": [
+            {"id": scan_type, **get_scan_plan(scan_type)}
+            for scan_type in sorted(SUPPORTED_SCAN_TYPES)
+        ]
+    }
+
+
 @app.post("/api/v1/scans/start")
 def start_scan(job: ScanJobInput, background_tasks: BackgroundTasks):
     with get_connection() as conn:
