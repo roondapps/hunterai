@@ -403,3 +403,16 @@ connection to a private or special-use destination from bypassing the deny list
 when the policy is first applied. Established public web connections remain
 eligible for the stateful allowance. The dry-run regression test asserts this
 ordering; it does not replace validation against a real Docker host.
+
+
+## Scan type dispatch (Phase 27)
+
+`POST /api/v1/scans/start` accepts only three explicit scan types. The worker reads the persisted type from the queued job and executes the corresponding plan; unsupported values are rejected before a job is inserted.
+
+| `scan_type` | Behavior |
+| --- | --- |
+| `passive_recon` | Passive certificate-transparency subdomain discovery only. Candidates are filtered against the latest authorized scope and stored as unverified assets. No target HTTP, crawler, or port probes are performed. |
+| `web_headers` | One low-impact HTTP response-header request per exact in-scope target. No port scan, crawler, path discovery, or reflection check. |
+| `full_authorized` | Existing bounded authorized workflow: port assessment, passive subdomain discovery, shallow crawl, bounded path discovery, response-header review, and inert reflection review. |
+
+Fetch `GET /api/v1/scans/types` for the supported types and their execution flags. All active modes still require a program with confirmed written authorization and a valid in-scope target. Worker-side authorization and scope are re-read during execution; results remain unverified signals for human review.
