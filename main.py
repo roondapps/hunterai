@@ -17,6 +17,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 from pydantic import BaseModel, Field
+from typing import Literal
+from scan_types import SUPPORTED_SCAN_TYPES, get_scan_plan
 from api_security import authorize_api_request
 from auth_sessions import create_session, resolve_session, revoke_session
 from auth_policy import permission_allowed
@@ -150,8 +152,8 @@ class ChatInput(BaseModel):
     message: str
 
 class ScanJobInput(BaseModel):
-    program_id: int
-    scan_type: str
+    program_id: int = Field(gt=0)
+    scan_type: Literal["passive_recon", "web_headers", "full_authorized"]
 
 class AgentTaskInput(BaseModel):
     program_id: int = Field(gt=0)
@@ -543,8 +545,16 @@ def perform_scan(program_id: int, scan_job_id: int):
                 return
 
             # The queue may have waited while authorization or scope changed.
-            # Re-read persisted policy in the worker, not only in the HTTP request.
+            # Re-read persisted policy and scan type inside the worker.
             policy = assert_scan_job_authorized(program_id, scan_job_id)
+            scan_job = conn.execute(
+                "SELECT scan_type FROM scan_jobs WHERE id = ? AND program_id = ?",
+                (scan_job_id, program_id),
+            ).fetchone()
+            if scan_job is None or scan_job["scan_type"] not in SUPPORTED_SCAN_TYPES:
+                raise ValueError("Scan type is missing or unsupported; worker blocked")
+            scan_type = scan_job["scan_type"]
+            scan_plan = get_scan_plan(scan_type)
             raw_in_scope = json.loads(program["in_scope"])
             raw_out_scope = json.loads(program["out_scope"])
             policy = ScopePolicy.from_lists(raw_in_scope, raw_out_scope)
@@ -582,14 +592,17 @@ def perform_scan(program_id: int, scan_job_id: int):
                 if not domain:
                     add_log(f"[-] Scope tidak valid dan dilewati: {base_url}")
                     continue
-                try:
-                    resolved_addresses = resolve_public_target(base_url)
-                except UnsafeTargetError as exc:
-                    add_log(f"[-] Target diblokir oleh network safety: {exc}")
-                    continue
-                add_log(f"[*] Memproses scope: {base_url}")
+                if scan_plan["headers"] or scan_plan["port_assessment"] or scan_plan["crawl"]:
+                    try:
+                        resolved_addresses = resolve_public_target(base_url)
+                    except UnsafeTargetError as exc:
+                        add_log(f"[-] Target diblokir oleh network safety: {exc}")
+                        continue
+                else:
+                    resolved_addresses = []
+                add_log(f"[*] Memproses scope ({scan_type}): {base_url}")
 
-                if not is_wildcard_root:
+                if scan_plan["port_assessment"] and not is_wildcard_root:
                     port_scan_ip = next(
                         (address for address in resolved_addresses
                          if ipaddress.ip_address(address).version == 4),
@@ -598,6 +611,10 @@ def perform_scan(program_id: int, scan_job_id: int):
                     if port_scan_ip is None:
                         add_log("[-] Port assessment dilewati: tidak ada alamat IPv4 publik yang tervalidasi.")
                     else:
+                        policy = assert_scan_job_authorized(program_id, scan_job_id)
+                        if not policy.is_allowed_url(base_url):
+                            add_log("[-] Port assessment dihentikan karena otorisasi/scope berubah.")
+                            continue
                         add_log(f"[*] Port assessment dimulai untuk alamat IPv4 tervalidasi.")
                         try:
                             result = subprocess.run(
@@ -612,34 +629,52 @@ def perform_scan(program_id: int, scan_job_id: int):
                         except (OSError, subprocess.SubprocessError) as exc:
                             add_log(f"[X] Port assessment gagal: {exc}")
 
-                add_log(f"[*] Passive subdomain discovery untuk {domain}.")
                 allowed_targets = [] if is_wildcard_root else [base_url]
-                try:
-                    result = subprocess.run(
-                        ["./tools/subdomain_enum", domain],
-                        capture_output=True, text=True, timeout=60, check=False
-                    )
-                    subdomains = sorted({
-                        line.strip() for line in result.stdout.splitlines()
-                        if line.strip()
-                    })
-                    for subdomain in subdomains:
-                        candidate = f"https://{subdomain}"
-                        if policy.is_allowed_url(candidate):
-                            allowed_targets.append(candidate)
-                        else:
-                            add_log(f"[-] Subdomain dilewati (tidak ada di scope): {subdomain}")
-                except (OSError, subprocess.SubprocessError) as exc:
-                    add_log(f"[X] Passive subdomain discovery gagal: {exc}")
+                subdomains = []
+                if scan_plan["passive_subdomains"]:
+                    add_log(f"[*] Passive subdomain discovery untuk {domain}.")
+                    try:
+                        result = subprocess.run(
+                            ["./tools/subdomain_enum", domain],
+                            capture_output=True, text=True, timeout=60, check=False
+                        )
+                        subdomains = sorted({
+                            line.strip() for line in result.stdout.splitlines()
+                            if line.strip()
+                        })
+                        for subdomain in subdomains:
+                            candidate = f"https://{subdomain}"
+                            if policy.is_allowed_url(candidate):
+                                allowed_targets.append(candidate)
+                                if scan_type == "passive_recon":
+                                    policy = assert_scan_job_authorized(program_id, scan_job_id)
+                                    if policy.is_allowed_url(candidate):
+                                        try:
+                                            add_asset(
+                                                program_id, candidate, "host", "passive_import",
+                                                "Discovered through passive certificate-transparency research; unverified.",
+                                                "hunterai-worker",
+                                            )
+                                        except AssetInventoryError as asset_exc:
+                                            add_log(f"[-] Asset pasif tidak tersimpan: {asset_exc}")
+                            else:
+                                add_log(f"[-] Subdomain dilewati (tidak ada di scope): {subdomain}")
+                    except (OSError, subprocess.SubprocessError) as exc:
+                        add_log(f"[X] Passive subdomain discovery gagal: {exc}")
+
+                if scan_type == "passive_recon":
+                    add_log(f"[+] Passive recon selesai; {len(subdomains)} kandidat diperiksa terhadap scope.")
+                    continue
 
                 allowed_targets = policy.filter_urls(allowed_targets)
                 add_log(f"[+] {len(allowed_targets)} target lolos pemeriksaan scope.")
                 visited_urls = []
-                for target in allowed_targets:
-                    visited_urls.extend(crawl_website(target, policy))
+                if scan_plan["crawl"]:
+                    for target in allowed_targets:
+                        visited_urls.extend(crawl_website(target, policy))
 
                 discovered_paths = []
-                if not is_wildcard_root:
+                if scan_plan["path_discovery"] and not is_wildcard_root:
                     add_log(f"[*] Path discovery untuk {base_url}.")
                     try:
                         policy = assert_scan_job_authorized(program_id, scan_job_id)
@@ -662,8 +697,9 @@ def perform_scan(program_id: int, scan_job_id: int):
                     except (OSError, subprocess.SubprocessError) as exc:
                         add_log(f"[X] Path discovery gagal: {exc}")
 
-                targets_to_assess = policy.filter_urls(
-                    [base_url] + discovered_paths + visited_urls[:5]
+                targets_to_assess = (
+                    [base_url] if not scan_plan["crawl"] else
+                    policy.filter_urls([base_url] + discovered_paths + visited_urls[:5])
                 )
                 for target_url in targets_to_assess:
                     try:
@@ -721,6 +757,14 @@ def perform_scan(program_id: int, scan_job_id: int):
                             response.close()
                             response._hunterai_session.close()
 
+                    if not scan_plan["reflection"]:
+                        continue
+
+                    policy = assert_scan_job_authorized(program_id, scan_job_id)
+                    if not policy.is_allowed_url(target_url):
+                        add_log("[-] Reflection review dihentikan karena otorisasi/scope berubah.")
+                        continue
+                    resolve_public_target(target_url)
                     try:
                         result = subprocess.run(
                             ["./tools/cpp_web_fuzzer", target_url],
@@ -988,6 +1032,17 @@ def get_http_traffic(scan_id: int):
     with get_connection() as conn:
         rows = conn.execute("SELECT * FROM http_traffic WHERE scan_job_id = ? ORDER BY id ASC", (scan_id,)).fetchall()
     return {"traffic": [dict(r) for r in rows]}
+
+@app.get("/api/v1/scans/types")
+def list_scan_types():
+    """Expose the supported scan modes and their bounded behavior."""
+    return {
+        "scan_types": [
+            {"id": scan_type, **get_scan_plan(scan_type)}
+            for scan_type in sorted(SUPPORTED_SCAN_TYPES)
+        ]
+    }
+
 
 @app.post("/api/v1/scans/start")
 def start_scan(job: ScanJobInput, background_tasks: BackgroundTasks):
