@@ -499,11 +499,9 @@ def perform_scan(program_id: int, scan_job_id: int):
             current_url, depth = queue.pop(0)
             if current_url in visited or depth > max_depth:
                 continue
-            try:
-                policy = assert_scan_job_authorized(program_id, scan_job_id)
-            except Exception as exc:
-                add_log(f"[-] Otorisasi dicabut saat crawling; crawler dihentikan: {exc}")
-                break
+            # Let authorization/database errors reach the worker's fail-closed
+            # handler so the overall scan cannot be marked completed.
+            policy = assert_scan_job_authorized(program_id, scan_job_id)
             if not policy.is_allowed_url(current_url):
                 continue
             visited.add(current_url)
