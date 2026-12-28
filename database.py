@@ -84,6 +84,20 @@ def initialize_database():
         """)
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS scan_target_results (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                scan_job_id INTEGER NOT NULL,
+                target_url TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'running',
+                summary TEXT,
+                finding_ids TEXT NOT NULL DEFAULT '[]',
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                completed_at DATETIME,
+                FOREIGN KEY(scan_job_id) REFERENCES scan_jobs(id) ON DELETE CASCADE
+            )
+        """)
+
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS findings (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 program_id INTEGER NOT NULL,
