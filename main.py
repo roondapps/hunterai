@@ -856,6 +856,10 @@ def perform_scan(program_id: int, scan_job_id: int):
         add_log(f"[X] Scan job gagal: {exc}")
         with get_connection() as fail_conn:
             fail_conn.execute(
+                "UPDATE scan_target_results SET status = 'failed', summary = 'Scan dihentikan karena worker gagal atau otorisasi tidak lagi valid.', completed_at = CURRENT_TIMESTAMP WHERE scan_job_id = ? AND status = 'running'",
+                (scan_job_id,),
+            )
+            fail_conn.execute(
                 "UPDATE scan_jobs SET status = 'failed', completed_at = CURRENT_TIMESTAMP WHERE id = ?",
                 (scan_job_id,)
             )
