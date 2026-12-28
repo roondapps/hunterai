@@ -784,6 +784,11 @@ def perform_scan(program_id: int, scan_job_id: int):
                     policy = assert_scan_job_authorized(program_id, scan_job_id)
                     if not policy.is_allowed_url(target_url):
                         add_log("[-] Reflection review dihentikan karena otorisasi/scope berubah.")
+                        conn.execute(
+                            "UPDATE scan_target_results SET status = 'skipped', summary = 'Scope/otorisasi berubah sebelum reflection review.', completed_at = CURRENT_TIMESTAMP WHERE id = ?",
+                            (target_result_id,),
+                        )
+                        conn.commit()
                         continue
                     resolve_public_target(target_url)
                     try:
@@ -793,6 +798,11 @@ def perform_scan(program_id: int, scan_job_id: int):
                         )
                     except (OSError, subprocess.SubprocessError) as exc:
                         add_log(f"[X] Assessment gagal untuk {target_url}: {exc}")
+                        conn.execute(
+                            "UPDATE scan_target_results SET status = 'failed', summary = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?",
+                            (f"Reflection assessment gagal: {exc}", target_result_id),
+                        )
+                        conn.commit()
                         continue
 
                     for line in result.stdout.splitlines():
