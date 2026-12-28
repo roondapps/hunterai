@@ -1056,6 +1056,39 @@ def delete_scan(scan_id: int):
         conn.commit()
     return {"message": "Scan deleted"}
 
+@app.get("/api/v1/scans/{scan_id}/results")
+def get_scan_target_results(scan_id: int):
+    """Return persisted per-target outcomes and their unverified finding signals."""
+    with get_connection() as conn:
+        scan = conn.execute("SELECT id FROM scan_jobs WHERE id = ?", (scan_id,)).fetchone()
+        if scan is None:
+            raise HTTPException(404, "Scan not found")
+        rows = conn.execute(
+            """SELECT id, target_url, status, summary, finding_ids, created_at, completed_at
+               FROM scan_target_results WHERE scan_job_id = ? ORDER BY id ASC""",
+            (scan_id,),
+        ).fetchall()
+        results = []
+        for row in rows:
+            item = dict(row)
+            try:
+                finding_ids = json.loads(item.pop("finding_ids") or "[]")
+            except (TypeError, ValueError):
+                finding_ids = []
+            findings = []
+            if finding_ids:
+                placeholders = ",".join("?" for _ in finding_ids)
+                found = conn.execute(
+                    f"""SELECT id, title, severity, verification_status, description
+                        FROM findings WHERE id IN ({placeholders}) ORDER BY id ASC""",
+                    finding_ids,
+                ).fetchall()
+                findings = [dict(finding) for finding in found]
+            item["findings"] = findings
+            results.append(item)
+    return {"total": len(results), "results": results}
+
+
 @app.get("/api/v1/scans/{scan_id}/logs")
 def get_scan_logs(scan_id: int):
     with get_connection() as conn:
