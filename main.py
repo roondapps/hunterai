@@ -41,6 +41,7 @@ from intelligence import analyze_program
 from database import initialize_database, get_connection
 from scope_policy import ScopePolicy
 from scan_guard import assert_scan_job_authorized
+from scan_result_store import persist_passive_discovery
 from network_safety import UnsafeTargetError, resolve_public_target, safe_get
 from asset_inventory import AssetInventoryError, add_asset, list_assets, delete_asset
 from finding_management import (
@@ -651,15 +652,7 @@ def perform_scan(program_id: int, scan_job_id: int):
                                     if policy.is_allowed_url(candidate):
                                         # Persist passive discoveries in the scan result view too.
                                         # This is inventory metadata only: no HTTP or port probe is sent.
-                                        conn.execute(
-                                            """INSERT INTO scan_target_results
-                                               (scan_job_id, target_url, status, summary, finding_ids, completed_at)
-                                               VALUES (?, ?, 'discovered',
-                                                       'Ditemukan melalui certificate transparency pasif; belum diverifikasi dan belum dipindai.',
-                                                       '[]', CURRENT_TIMESTAMP)""",
-                                            (scan_job_id, candidate),
-                                        )
-                                        conn.commit()
+                                        persist_passive_discovery(conn, scan_job_id, candidate)
                                         try:
                                             add_asset(
                                                 program_id, candidate, "host", "passive_import",
