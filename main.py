@@ -41,6 +41,7 @@ from intelligence import analyze_program
 from database import initialize_database, get_connection
 from scope_policy import ScopePolicy
 from scan_guard import assert_scan_job_authorized
+from scan_result_store import persist_passive_discovery
 from network_safety import UnsafeTargetError, resolve_public_target, safe_get
 from asset_inventory import AssetInventoryError, add_asset, list_assets, delete_asset
 from finding_management import (
@@ -649,6 +650,9 @@ def perform_scan(program_id: int, scan_job_id: int):
                                 if scan_type == "passive_recon":
                                     policy = assert_scan_job_authorized(program_id, scan_job_id)
                                     if policy.is_allowed_url(candidate):
+                                        # Persist passive discoveries in the scan result view too.
+                                        # This is inventory metadata only: no HTTP or port probe is sent.
+                                        persist_passive_discovery(conn, scan_job_id, candidate)
                                         try:
                                             add_asset(
                                                 program_id, candidate, "host", "passive_import",
