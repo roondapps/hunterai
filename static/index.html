@@ -111,9 +111,16 @@ document.querySelectorAll('[data-scan-results]').forEach(b=>b.onclick=async()=>{
  const out=$('scan-detail');out.textContent='Memuat hasil per target…';
  try{
   const d=await api('/scans/'+b.dataset.scanResults+'/results');
-  const cards=(d.results||[]).map(r=>'<div class="item"><div class="item-title">'+esc(r.target_url)+'</div><div class="item-meta">Status: '+esc(r.status)+' · '+esc(r.created_at||'')+'</div><p class="tiny">'+esc(r.summary||'Belum ada ringkasan')+'</p>'+
-   ((r.findings||[]).length?'<div class="stack">'+r.findings.map(f=>'<div class="item"><b>'+esc(f.title)+'</b><div class="item-meta">Severity: '+esc(f.severity)+' · '+esc(f.verification_status)+'</div><p class="tiny">'+esc(f.description||'')+'</p></div>').join('')+'</div>':'<p class="tiny">Belum ada sinyal temuan yang tersimpan untuk target ini.</p>')+'</div>').join('');
-  out.innerHTML='<div class="panel"><h2>Hasil per target · Scan #'+esc(b.dataset.scanResults)+'</h2>'+(cards||empty('Belum ada hasil target tersimpan untuk scan ini.'))+'</div>';
+  const statusMeta={discovered:['Ditemukan (pasif)','warn'],running:['Sedang diproses','warn'],completed:['Selesai','ok'],failed:['Gagal','bad'],skipped:['Dilewati','warn']};
+  const results=d.results||[];
+  const counts=results.reduce((acc,r)=>{const key=String(r.status||'unknown').toLowerCase();acc[key]=(acc[key]||0)+1;return acc;},{});
+  const summary='<div class="row" style="margin:8px 0 14px">'+Object.entries(counts).map(([key,count])=>{const meta=statusMeta[key]||[key,''];return '<span class="pill '+meta[1]+'">'+esc(meta[0])+': '+count+'</span>'}).join('')+'</div>';
+  const cards=results.map(r=>{
+   const key=String(r.status||'unknown').toLowerCase(),meta=statusMeta[key]||[key,''];
+   return '<div class="item"><div class="item-title">'+esc(r.target_url)+'</div><div class="row"><span class="pill '+meta[1]+'">'+esc(meta[0])+'</span><span class="tiny">Mulai: '+esc(r.created_at||'—')+' · Selesai: '+esc(r.completed_at||'—')+'</span></div><p class="tiny">'+esc(r.summary||'Belum ada ringkasan')+'</p>'+
+    ((r.findings||[]).length?'<div class="stack">'+r.findings.map(f=>'<div class="item"><b>'+esc(f.title)+'</b><div class="item-meta">Severity: '+esc(f.severity)+' · '+esc(f.verification_status)+'</div><p class="tiny">'+esc(f.description||'')+'</p></div>').join('')+'</div>':'<p class="tiny">Belum ada sinyal temuan yang tersimpan untuk target ini.</p>')+'</div>';
+  }).join('');
+  out.innerHTML='<div class="panel"><h2>Hasil per target · Scan #'+esc(b.dataset.scanResults)+'</h2>'+summary+(cards||empty('Belum ada hasil target tersimpan untuk scan ini.'))+'</div>';
  }catch(e){out.textContent=e.message}
 });
 document.querySelectorAll('[data-analyze]').forEach(b=>b.onclick=async()=>{const out=$('finding-result');out.textContent='Analisis AI berjalan…';try{const d=await api('/findings/'+b.dataset.analyze+'/analyze',{method:'POST'});out.innerHTML='<div class="panel"><h2>Hasil analisis AI</h2><pre class="report">'+esc(JSON.stringify(d.ai_analysis||d,null,2))+'</pre></div>'}catch(e){out.textContent=e.message}});
