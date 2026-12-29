@@ -649,6 +649,17 @@ def perform_scan(program_id: int, scan_job_id: int):
                                 if scan_type == "passive_recon":
                                     policy = assert_scan_job_authorized(program_id, scan_job_id)
                                     if policy.is_allowed_url(candidate):
+                                        # Persist passive discoveries in the scan result view too.
+                                        # This is inventory metadata only: no HTTP or port probe is sent.
+                                        conn.execute(
+                                            """INSERT INTO scan_target_results
+                                               (scan_job_id, target_url, status, summary, finding_ids, completed_at)
+                                               VALUES (?, ?, 'discovered',
+                                                       'Ditemukan melalui certificate transparency pasif; belum diverifikasi dan belum dipindai.',
+                                                       '[]', CURRENT_TIMESTAMP)""",
+                                            (scan_job_id, candidate),
+                                        )
+                                        conn.commit()
                                         try:
                                             add_asset(
                                                 program_id, candidate, "host", "passive_import",
