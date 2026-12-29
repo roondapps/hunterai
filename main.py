@@ -711,6 +711,14 @@ def perform_scan(program_id: int, scan_job_id: int):
                     except UnsafeTargetError as exc:
                         add_log(f"[-] Target diblokir sebelum scanner dijalankan: {exc}")
                         continue
+                    target_cursor = conn.execute(
+                        """INSERT INTO scan_target_results
+                           (scan_job_id, target_url, status, summary, finding_ids)
+                           VALUES (?, ?, 'running', 'Assessment sedang berjalan.', '[]')""",
+                        (scan_job_id, target_url),
+                    )
+                    target_result_id = target_cursor.lastrowid
+                    target_finding_ids = []
                     add_log(f"[*] Assessment terotorisasi: {target_url}")
                     # Low-impact HTTP response review: one in-scope GET, no redirects,
                     # no exploit payloads, and no response body is downloaded.
@@ -742,11 +750,16 @@ def perform_scan(program_id: int, scan_job_id: int):
                                 f"Evidence: {evidence}. URL: {target_url}. "
                                 "Unverified configuration signal; human verification required."
                             )
-                            conn.execute(
+                            finding_cursor = conn.execute(
                                 """INSERT INTO findings
                                    (program_id, title, severity, description, verification_status)
                                    VALUES (?, ?, ?, ?, 'unverified')""",
                                 (program_id, f"Web security signal [{signal['rule_id']}]: {signal['title']}", signal["severity"], description),
+                            )
+                            target_finding_ids.append(finding_cursor.lastrowid)
+                            conn.execute(
+                                "UPDATE scan_target_results SET finding_ids = ? WHERE id = ?",
+                                (json.dumps(target_finding_ids), target_result_id),
                             )
                             conn.commit()
                             add_log(f"[!] Sinyal konfigurasi web disimpan: {signal['rule_id']}.")
@@ -758,11 +771,24 @@ def perform_scan(program_id: int, scan_job_id: int):
                             response._hunterai_session.close()
 
                     if not scan_plan["reflection"]:
+                        conn.execute(
+                            """UPDATE scan_target_results
+                               SET status = 'completed', summary = ?, finding_ids = ?,
+                                   completed_at = CURRENT_TIMESTAMP WHERE id = ?""",
+                            ("Assessment header selesai; sinyal tersimpan: " + str(len(target_finding_ids)),
+                             json.dumps(target_finding_ids), target_result_id),
+                        )
+                        conn.commit()
                         continue
 
                     policy = assert_scan_job_authorized(program_id, scan_job_id)
                     if not policy.is_allowed_url(target_url):
                         add_log("[-] Reflection review dihentikan karena otorisasi/scope berubah.")
+                        conn.execute(
+                            "UPDATE scan_target_results SET status = 'skipped', summary = 'Scope/otorisasi berubah sebelum reflection review.', completed_at = CURRENT_TIMESTAMP WHERE id = ?",
+                            (target_result_id,),
+                        )
+                        conn.commit()
                         continue
                     resolve_public_target(target_url)
                     try:
@@ -772,6 +798,11 @@ def perform_scan(program_id: int, scan_job_id: int):
                         )
                     except (OSError, subprocess.SubprocessError) as exc:
                         add_log(f"[X] Assessment gagal untuk {target_url}: {exc}")
+                        conn.execute(
+                            "UPDATE scan_target_results SET status = 'failed', summary = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?",
+                            (f"Reflection assessment gagal: {exc}", target_result_id),
+                        )
+                        conn.commit()
                         continue
 
                     for line in result.stdout.splitlines():
@@ -788,7 +819,7 @@ def perform_scan(program_id: int, scan_job_id: int):
                             add_log("[-] Finding dilewati karena URL evidence di luar scope.")
                             continue
                         description = parts[3] if len(parts) > 3 else "Unverified scanner signal"
-                        conn.execute(
+                        finding_cursor = conn.execute(
                             """INSERT INTO findings
                                (program_id, title, severity, description, verification_status)
                                VALUES (?, ?, ?, ?, 'unverified')""",
@@ -799,8 +830,22 @@ def perform_scan(program_id: int, scan_job_id: int):
                                 f"{description}. URL: {evidence_url}. Human verification required."
                             )
                         )
+                        target_finding_ids.append(finding_cursor.lastrowid)
+                        conn.execute(
+                            "UPDATE scan_target_results SET finding_ids = ? WHERE id = ?",
+                            (json.dumps(target_finding_ids), target_result_id),
+                        )
                         conn.commit()
                         add_log(f"[!] Sinyal {finding_type} disimpan sebagai belum terverifikasi.")
+
+                    conn.execute(
+                        """UPDATE scan_target_results
+                           SET status = 'completed', summary = ?, finding_ids = ?,
+                               completed_at = CURRENT_TIMESTAMP WHERE id = ?""",
+                        ("Assessment selesai; sinyal tersimpan: " + str(len(target_finding_ids)),
+                         json.dumps(target_finding_ids), target_result_id),
+                    )
+                    conn.commit()
 
             conn.execute(
                 "UPDATE scan_jobs SET status = 'completed', completed_at = CURRENT_TIMESTAMP WHERE id = ?",
@@ -810,6 +855,10 @@ def perform_scan(program_id: int, scan_job_id: int):
     except Exception as exc:
         add_log(f"[X] Scan job gagal: {exc}")
         with get_connection() as fail_conn:
+            fail_conn.execute(
+                "UPDATE scan_target_results SET status = 'failed', summary = 'Scan dihentikan karena worker gagal atau otorisasi tidak lagi valid.', completed_at = CURRENT_TIMESTAMP WHERE scan_job_id = ? AND status = 'running'",
+                (scan_job_id,),
+            )
             fail_conn.execute(
                 "UPDATE scan_jobs SET status = 'failed', completed_at = CURRENT_TIMESTAMP WHERE id = ?",
                 (scan_job_id,)
@@ -1020,6 +1069,39 @@ def delete_scan(scan_id: int):
         conn.execute("DELETE FROM scan_jobs WHERE id = ?", (scan_id,))
         conn.commit()
     return {"message": "Scan deleted"}
+
+@app.get("/api/v1/scans/{scan_id}/results")
+def get_scan_target_results(scan_id: int):
+    """Return persisted per-target outcomes and their unverified finding signals."""
+    with get_connection() as conn:
+        scan = conn.execute("SELECT id FROM scan_jobs WHERE id = ?", (scan_id,)).fetchone()
+        if scan is None:
+            raise HTTPException(404, "Scan not found")
+        rows = conn.execute(
+            """SELECT id, target_url, status, summary, finding_ids, created_at, completed_at
+               FROM scan_target_results WHERE scan_job_id = ? ORDER BY id ASC""",
+            (scan_id,),
+        ).fetchall()
+        results = []
+        for row in rows:
+            item = dict(row)
+            try:
+                finding_ids = json.loads(item.pop("finding_ids") or "[]")
+            except (TypeError, ValueError):
+                finding_ids = []
+            findings = []
+            if finding_ids:
+                placeholders = ",".join("?" for _ in finding_ids)
+                found = conn.execute(
+                    f"""SELECT id, title, severity, verification_status, description
+                        FROM findings WHERE id IN ({placeholders}) ORDER BY id ASC""",
+                    finding_ids,
+                ).fetchall()
+                findings = [dict(finding) for finding in found]
+            item["findings"] = findings
+            results.append(item)
+    return {"total": len(results), "results": results}
+
 
 @app.get("/api/v1/scans/{scan_id}/logs")
 def get_scan_logs(scan_id: int):
