@@ -211,8 +211,11 @@ class EvidenceInput(BaseModel):
 
 @app.post("/api/v1/sensors/enroll", status_code=201)
 def enroll_sensor_route(data: SensorEnrollmentInput, request: Request):
+    actor = getattr(request.state, "user", None)
+    if not actor:
+        raise HTTPException(401, detail="Administrator session required")
     try:
-        return create_sensor_credential(data.sensor_id, data.hostname, data.platform, request.state.user["username"])
+        return create_sensor_credential(data.sensor_id, data.hostname, data.platform, actor["username"])
     except SensorCredentialError as exc:
         raise HTTPException(409, detail=str(exc))
 
