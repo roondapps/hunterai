@@ -418,3 +418,12 @@ ordering; it does not replace validation against a real Docker host.
 | `full_authorized` | Existing bounded authorized workflow: port assessment, passive subdomain discovery, shallow crawl, bounded path discovery, response-header review, and inert reflection review. |
 
 Fetch `GET /api/v1/scans/types` for the supported types and their execution flags. All active modes still require a program with confirmed written authorization and a valid in-scope target. Worker-side authorization and scope are re-read during execution; results remain unverified signals for human review.
+
+
+## Advanced Threat Sensor Core (Phase 34)
+
+The sensor backend accepts authenticated endpoint telemetry at POST /api/v1/sensors/events. Event metadata is validated, deduplicated by SHA-256 fingerprint, persisted, and correlated into behavior-based incidents. Read access is available through GET /api/v1/sensors/events, GET /api/v1/sensors/incidents, and GET /api/v1/sensors/summary.
+
+Supported event classes are process start, file change, network connection, security-control change, and backup change. Current behavior rules flag a high-volume file-change burst, backup tampering signals, and security-control changes. These are investigation signals—not proof of ransomware or attribution. The dashboard displays only events actually received by the backend; no sample telemetry is inserted.
+
+The ingestion contract intentionally excludes file contents, credentials, and arbitrary command lines. A production endpoint collector must be installed and enrolled separately for each operating system; this phase provides the authenticated backend event pipeline and correlation foundation, not an installed endpoint agent. Remediation is not automatic.
