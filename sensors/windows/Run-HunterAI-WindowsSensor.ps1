@@ -109,7 +109,7 @@ function Convert-Event([System.Diagnostics.Eventing.Reader.EventRecord]$Event) {
         switch ($Event.Id) {
             1 {
                 $eventType = "process_start"
-                $processName = $fields["Image"]
+                $processName = if ($fields["Image"]) { Split-Path -Leaf $fields["Image"] } else { $null }
                 $processId = $fields["ProcessId"]
                 if ($fields["ParentImage"]) { $details["parent_process"] = $fields["ParentImage"] }
                 if ($fields["Image"]) { $details["process_path"] = $fields["Image"] }
