@@ -17,6 +17,7 @@ MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
 MAX_ENTRIES = 5000
 MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
 MAX_SOURCE_FILE_BYTES = 1024 * 1024
+MAX_DEPENDENCY_COMPONENTS = 2000
 
 SUPPORTED_EXTENSIONS = {
     ".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs",
@@ -329,7 +330,9 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
             }.get(extension, "Other")
             languages[language] += 1
 
-    dependencies = [dependency_components[key] for key in sorted(dependency_components)]
+    all_dependencies = [dependency_components[key] for key in sorted(dependency_components)]
+    dependencies = all_dependencies[:MAX_DEPENDENCY_COMPONENTS]
+    dependency_omitted = max(0, len(all_dependencies) - len(dependencies))
     ecosystem_counts = Counter(item.get("ecosystem", "Other") for item in dependencies)
     sbom = {
         "bomFormat": "CycloneDX",
@@ -354,6 +357,7 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
         "sbom": sbom,
         "dependency_inventory": {
             "component_count": len(dependencies),
+            "components_omitted": dependency_omitted,
             "versioned_components_only": True,
             "by_ecosystem": dict(sorted(ecosystem_counts.items())),
         },
