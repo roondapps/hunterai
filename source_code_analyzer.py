@@ -282,15 +282,15 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
             normalized = PurePosixPath(path)
             if normalized.is_absolute() or ".." in normalized.parts or "\\" in path or len(path) > 512:
                 raise SourceAnalysisError("Source archive contains an unsafe path")
-            if any(part.lower() in {".git", "node_modules", "vendor", "dist", "build", ".venv", "venv", "__pycache__"} for part in normalized.parts):
-                skipped_files += 1
-                continue
             mode = (info.external_attr >> 16) & 0xFFFF
             if stat.S_ISLNK(mode):
                 raise SourceAnalysisError("Source archive contains a symbolic link")
             total_uncompressed += info.file_size
             if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
                 raise SourceAnalysisError("Source archive expands beyond the 200 MiB limit")
+            if any(part.lower() in {".git", "node_modules", "vendor", "dist", "build", ".venv", "venv", "__pycache__"} for part in normalized.parts):
+                skipped_files += 1
+                continue
             if normalized.suffix.lower() not in SUPPORTED_EXTENSIONS and normalized.name not in {".env", "Dockerfile"} and not normalized.name.startswith(".env."):
                 skipped_files += 1
                 continue
@@ -299,7 +299,7 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
                 continue
             try:
                 data = archive.read(info)
-            except (RuntimeError, zipfile.BadZipFile, OSError, EOFError) as exc:
+            except (RuntimeError, zipfile.BadZipFile, OSError, EOFError, NotImplementedError) as exc:
                 raise SourceAnalysisError("A source archive entry could not be read") from exc
             parsed, extension = _scan_text_file(path, data, findings)
             if not parsed:
