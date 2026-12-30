@@ -30,7 +30,7 @@ from apk_analyzer import analyze_apk_bytes, APKAnalysisError
 from osv_vulnerability_lookup import lookup_osv_vulnerabilities
 from web_security_analyzer import analyze_response_headers
 from risk_prioritization import summarize_findings
-from threat_sensor import (SensorError, ingest_sensor_event, list_sensor_events, list_threat_incidents, sensor_summary)
+from threat_sensor import (SensorError, ingest_sensor_event, list_sensor_events, list_threat_incidents, sensor_summary, update_threat_incident_status)
 from sensor_auth import (SensorCredentialError, create_sensor_credential, authenticate_sensor_token, revoke_sensor_credential, list_sensor_credentials)
 
 # Load the shared API token before middleware evaluates the first request.
@@ -178,6 +178,10 @@ class SensorEventInput(BaseModel):
     details: dict = Field(default_factory=dict)
 
 
+class IncidentStatusInput(BaseModel):
+    status: Literal["open", "investigating", "contained", "resolved", "false_positive"]
+
+
 class SensorEnrollmentInput(BaseModel):
     sensor_id: str = Field(min_length=1, max_length=128)
     platform: Literal["windows", "linux", "android", "macos"]
@@ -268,6 +272,15 @@ def get_sensor_incidents(status: str | None = "open", limit: int = 100):
 @app.get("/api/v1/sensors/summary")
 def get_sensor_summary():
     return sensor_summary()
+
+
+@app.patch("/api/v1/sensors/incidents/{incident_id}/status")
+def update_sensor_incident_status(incident_id: int, data: IncidentStatusInput, request: Request):
+    try:
+        return update_threat_incident_status(incident_id, data.status, request.state.user["username"])
+    except SensorError as exc:
+        status_code = 404 if str(exc) == "Incident not found" else 422
+        raise HTTPException(status_code, detail=str(exc))
 
 
 @app.post("/api/v1/auth/login")
