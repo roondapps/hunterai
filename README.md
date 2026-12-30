@@ -427,3 +427,10 @@ The sensor backend accepts authenticated endpoint telemetry at POST /api/v1/sens
 Supported event classes are process start, file change, network connection, security-control change, and backup change. Current behavior rules flag a high-volume file-change burst, backup tampering signals, and security-control changes. These are investigation signals—not proof of ransomware or attribution. The dashboard displays only events actually received by the backend; no sample telemetry is inserted.
 
 The ingestion contract intentionally excludes file contents, credentials, and arbitrary command lines. A production endpoint collector must be installed and enrolled separately for each operating system; this phase provides the authenticated backend event pipeline and correlation foundation, not an installed endpoint agent. Remediation is not automatic.
+
+
+## Windows Endpoint Sensor (Phase 35)
+
+HunterAI now includes a Windows PowerShell collector for selected Sysmon and Windows Security Event Log metadata. Per-endpoint credentials are enrolled by an administrator, stored server-side as SHA-256 hashes, and can be revoked or re-enrolled. The collector uses HTTPS, a DPAPI-protected per-user configuration, bounded Event Log batches, and local record-ID checkpoints. It does not transmit command lines, raw event XML, credentials, or file contents and does not automatically remediate endpoints.
+
+See [Windows Endpoint Sensor setup](sensors/windows/README.md) for enrollment, Sysmon configuration, account permissions, and Task Scheduler instructions. Sysmon event coverage depends on the endpoint's installed version and configuration; notably, network connection event 3 is disabled by default and must be explicitly enabled if desired. The collector is not full EDR coverage and does not inspect every file write or kernel event.
