@@ -245,14 +245,15 @@ def _scan_text_file(path: str, data: bytes, findings: list[dict[str, Any]]) -> t
             seen.add(key)
             signal = "credential-like assignment" if rule_id.startswith("SRC-SECRET") else pattern.pattern[:120]
             findings.append(_finding(rule_id, title, severity, confidence, description, remediation, path, line_number, signal))
-    if path.endswith((".env", ".pem", ".key")) and not any(f["evidence"]["file"] == path and f["rule_id"].startswith("SRC-SECRET") for f in findings):
-        if PurePosixPath(path).suffix.lower() in {".pem", ".key"}:
-            findings.append(_finding(
-                "SRC-SECRET-003", "Potential secret-bearing file included in source archive", "medium", "low",
-                "A PEM/key file is present in the source archive. The analyzer does not inspect or return its contents as a secret value.",
-                "Keep private key material out of source repositories and rotate it if the file contains an active private key.",
-                path, 1, "sensitive file extension",
-            ))
+    suffix = PurePosixPath(path).suffix.lower()
+    sensitive_config = PurePosixPath(path).name == ".env"
+    if (sensitive_config or suffix in {".pem", ".key"}) and not any(f["evidence"]["file"] == path and f["rule_id"].startswith("SRC-SECRET") for f in findings):
+        findings.append(_finding(
+            "SRC-SECRET-003", "Sensitive configuration or key file included in source archive", "medium", "low",
+            "A .env, PEM, or key file is present in the source archive. The analyzer does not return its contents or any secret value.",
+            "Keep production secrets and private keys out of source repositories. Use protected runtime configuration and rotate any confirmed exposed credential.",
+            path, 1, "sensitive file extension",
+        ))
     return parsed, extension
 
 def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict[str, Any]:
@@ -280,6 +281,9 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
             normalized = PurePosixPath(path)
             if normalized.is_absolute() or ".." in normalized.parts or "\\" in path or len(path) > 512:
                 raise SourceAnalysisError("Source archive contains an unsafe path")
+            if any(part.lower() in {".git", "node_modules", "vendor", "dist", "build", ".venv", "venv", "__pycache__"} for part in normalized.parts):
+                skipped_files += 1
+                continue
             mode = (info.external_attr >> 16) & 0xFFFF
             if stat.S_ISLNK(mode):
                 raise SourceAnalysisError("Source archive contains a symbolic link")
