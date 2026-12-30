@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sqlite3
 
@@ -21,7 +22,7 @@ def db(monkeypatch):
         );
         CREATE TABLE evidence (
             id INTEGER PRIMARY KEY AUTOINCREMENT, finding_id INTEGER NOT NULL,
-            evidence_type TEXT, content TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            evidence_type TEXT, content TEXT, content_sha256 TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
         CREATE TABLE reports (
             id INTEGER PRIMARY KEY AUTOINCREMENT, finding_id INTEGER NOT NULL,
@@ -68,6 +69,34 @@ def test_evidence_and_report_are_persisted(db):
     assert report["status"] == "draft"
     assert "GET /safe-test" in report["content"]
     assert db.execute("SELECT COUNT(*) FROM reports").fetchone()[0] == 1
+
+
+def test_evidence_sha256_is_stored_and_verified(db):
+    item = fm.create_finding(1, "Finding", "Description")
+    evidence = fm.add_evidence(item["id"], "request", "GET /authorized-test")
+    expected = hashlib.sha256(b"GET /authorized-test").hexdigest()
+    assert evidence["content_sha256"] == expected
+    listed = fm.list_evidence(item["id"])
+    assert listed[0]["integrity_status"] == "verified"
+
+
+def test_evidence_integrity_mismatch_is_reported(db):
+    item = fm.create_finding(1, "Finding", "Description")
+    evidence = fm.add_evidence(item["id"], "log", "original evidence")
+    db.execute("UPDATE evidence SET content=? WHERE id=?", ("altered evidence", evidence["id"]))
+    listed = fm.list_evidence(item["id"])
+    assert listed[0]["integrity_status"] == "mismatch"
+
+
+def test_legacy_evidence_is_not_claimed_verified(db):
+    item = fm.create_finding(1, "Finding", "Description")
+    cursor = db.execute(
+        "INSERT INTO evidence (finding_id, evidence_type, content) VALUES (?, ?, ?)",
+        (item["id"], "log", "pre-migration evidence"),
+    )
+    listed = fm.list_evidence(item["id"])
+    assert listed[0]["id"] == cursor.lastrowid
+    assert listed[0]["integrity_status"] == "legacy_unverified"
 
 
 def test_missing_finding_is_rejected(db):
