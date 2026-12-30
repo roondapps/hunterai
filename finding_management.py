@@ -1,6 +1,7 @@
 """Human-reviewed finding, evidence, and report lifecycle for HunterAI."""
 from __future__ import annotations
 
+import hashlib
 import json
 from database import get_connection
 
@@ -121,14 +122,16 @@ def add_evidence(
         ).fetchone()
         if finding is None:
             raise FindingManagementError("Finding not found")
+        content_sha256 = hashlib.sha256(content.encode("utf-8")).hexdigest()
         cursor = conn.execute(
-            "INSERT INTO evidence (finding_id, evidence_type, content) VALUES (?, ?, ?)",
-            (finding_id, evidence_type, content),
+            "INSERT INTO evidence (finding_id, evidence_type, content, content_sha256) VALUES (?, ?, ?, ?)",
+            (finding_id, evidence_type, content, content_sha256),
         )
         evidence_id = cursor.lastrowid
         _audit(conn, actor, "evidence.added", {
             "finding_id": finding_id, "evidence_id": evidence_id,
-            "program_id": finding["program_id"], "evidence_type": evidence_type
+            "program_id": finding["program_id"], "evidence_type": evidence_type,
+            "content_sha256": content_sha256
         })
         row = conn.execute("SELECT * FROM evidence WHERE id = ?", (evidence_id,)).fetchone()
         conn.commit()
@@ -142,7 +145,17 @@ def list_evidence(finding_id: int) -> list[dict]:
         rows = conn.execute(
             "SELECT * FROM evidence WHERE finding_id = ? ORDER BY id ASC", (finding_id,)
         ).fetchall()
-    return [dict(row) for row in rows]
+    result = []
+    for row in rows:
+        item = dict(row)
+        stored_digest = item.get("content_sha256")
+        if not stored_digest:
+            item["integrity_status"] = "legacy_unverified"
+        else:
+            actual_digest = hashlib.sha256((item.get("content") or "").encode("utf-8")).hexdigest()
+            item["integrity_status"] = "verified" if stored_digest == actual_digest else "mismatch"
+        result.append(item)
+    return result
 
 
 def create_report(finding_id: int, actor: str = "local-operator") -> dict:
@@ -152,7 +165,7 @@ def create_report(finding_id: int, actor: str = "local-operator") -> dict:
         if finding is None:
             raise FindingManagementError("Finding not found")
         evidences = conn.execute(
-            "SELECT evidence_type, content FROM evidence WHERE finding_id = ? ORDER BY id ASC",
+            "SELECT evidence_type, content, content_sha256 FROM evidence WHERE finding_id = ? ORDER BY id ASC",
             (finding_id,),
         ).fetchall()
         report = (
@@ -168,7 +181,10 @@ def create_report(finding_id: int, actor: str = "local-operator") -> dict:
         )
         if evidences:
             for item in evidences:
-                report += f"### {item['evidence_type']}\n\n~~~text\n{item['content']}\n~~~\n\n"
+                digest = item["content_sha256"] or "legacy-unverified"
+                actual = hashlib.sha256((item["content"] or "").encode("utf-8")).hexdigest()
+                integrity = "verified" if item["content_sha256"] and digest == actual else ("mismatch" if item["content_sha256"] else "legacy-unverified")
+                report += f"### {item['evidence_type']}\n\n- **SHA-256:** {digest}\n- **Integrity:** {integrity}\n\n~~~text\n{item['content']}\n~~~\n\n"
         else:
             report += "No evidence has been attached.\n\n"
         report += (
