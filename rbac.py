@@ -10,9 +10,9 @@ import secrets
 from database import get_connection
 
 ROLE_PERMISSIONS = {
-    "admin": frozenset({"users.manage", "programs.read", "programs.write", "assets.read", "assets.write", "findings.read", "findings.write", "approvals.read", "approvals.decide", "audit.read", "scans.run", "ai.use", "sensors.read", "sensors.write"}),
+    "admin": frozenset({"users.manage", "programs.read", "programs.write", "assets.read", "assets.write", "findings.read", "findings.write", "approvals.read", "approvals.decide", "audit.read", "scans.run", "ai.use", "sensors.read", "sensors.write", "sensors.manage"}),
     "analyst": frozenset({"programs.read", "programs.write", "assets.read", "assets.write", "findings.read", "findings.write", "approvals.read", "scans.run", "ai.use", "sensors.read", "sensors.write"}),
-    "reviewer": frozenset({"programs.read", "assets.read", "findings.read", "approvals.read", "approvals.decide", "audit.read", "sensors.read"}),
+    "reviewer": frozenset({"programs.read", "assets.read", "findings.read", "approvals.read", "approvals.decide", "audit.read", "sensors.read", "sensors.manage"}),
     "viewer": frozenset({"programs.read", "assets.read", "findings.read", "approvals.read", "sensors.read"}),
 }
 _ITERATIONS = 310_000
