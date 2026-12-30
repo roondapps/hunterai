@@ -66,3 +66,31 @@ jobs:
         run: docker compose config --quiet
       - name: Build Docker image
         run: docker build --pull -t hunterai:ci .
+
+  windows-sensor-parse:
+    name: Windows sensor PowerShell syntax
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Parse Windows sensor scripts
+        shell: pwsh
+        run: |
+          $scripts = @(
+            "sensors/windows/Configure-HunterAI-WindowsSensor.ps1",
+            "sensors/windows/Run-HunterAI-WindowsSensor.ps1"
+          )
+          foreach ($script in $scripts) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $script),
+              [ref]$tokens,
+              [ref]$errors
+            ) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              throw "PowerShell syntax validation failed: $script"
+            }
+            Write-Host "PowerShell syntax OK: $script"
+          }
