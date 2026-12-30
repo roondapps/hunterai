@@ -446,3 +446,8 @@ See [Linux Endpoint Sensor setup](sensors/linux/README.md). Review audit rules a
 ## Threat Correlation and Incident Workflow (Phase 37)
 
 HunterAI now correlates endpoint events into explainable multi-signal incidents, including process-start/network sequences, identity/security configuration chains, and ransomware-like mass file changes combined with backup/security-control changes. The dashboard supports incident status filtering and audited reviewer/admin workflow. Correlation outputs are investigative signals with explicit limitations, not confirmed malware verdicts. See [Threat Correlation](docs/THREAT_CORRELATION.md).
+
+
+## Network Threat Detection (Phase 38)
+
+The correlation engine now evaluates repeated connections to the same public IP for regular intervals over a 15-minute window. This is a medium-priority beaconing candidate, not proof of command-and-control. The Linux audit collector decodes IPv4/IPv6 socket addresses from audit SOCKADDR records; Windows Sysmon network telemetry already provides destination IP/hostname metadata. Private, loopback, and reserved IP ranges are excluded from this periodic-public-destination rule.
