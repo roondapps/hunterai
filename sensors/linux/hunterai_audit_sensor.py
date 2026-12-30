@@ -214,16 +214,33 @@ def main() -> int:
     print(f"HunterAI Linux audit sensor started for {sensor_id} ({hostname}).", flush=True)
     while True:
         try:
-            raw = run_ausearch(checkpoint)
-            discovered = parse_output(raw, hostname, sensor_id)
             spool = load_spool(spool_path)
-            seen = {item.get("details", {}).get("source_event_id") for item in spool}
+            # Drain the durable queue before advancing the audit checkpoint. If transport is down,
+            # leave the checkpoint untouched so new audit records remain available for the next run.
+            while spool:
+                send_event(url, api_token, sensor_token, spool[0])
+                spool.pop(0)
+                save_spool(spool_path, spool)
+
+            pending_checkpoint = state_dir / "ausearch.checkpoint.pending"
+            if checkpoint.exists():
+                shutil.copy2(checkpoint, pending_checkpoint)
+            elif pending_checkpoint.exists():
+                pending_checkpoint.unlink()
+
+            raw = run_ausearch(pending_checkpoint)
+            discovered = parse_output(raw, hostname, sensor_id)
+            seen = set()
             for event in discovered:
                 source_id = event["details"]["source_event_id"]
                 if source_id not in seen:
                     spool.append(event)
                     seen.add(source_id)
             save_spool(spool_path, spool)
+
+            # Commit the ausearch checkpoint only after the corresponding events are durable locally.
+            if pending_checkpoint.exists():
+                os.replace(pending_checkpoint, checkpoint)
 
             delivered = 0
             while spool:
