@@ -76,16 +76,17 @@ def normalize_event(payload: dict[str, Any]) -> dict[str, Any]:
 def _incident(conn, event, event_id, rule_id, title, severity, confidence, summary, related_event_ids=None):
     related = list(dict.fromkeys([event_id] + list(related_event_ids or [])))[-100:]
     row = conn.execute(
-        "SELECT id, related_event_ids FROM threat_incidents WHERE hostname=? AND rule_id=? AND status='open' ORDER BY id DESC LIMIT 1",
+        "SELECT id, event_count, related_event_ids FROM threat_incidents WHERE hostname=? AND rule_id=? AND status='open' ORDER BY id DESC LIMIT 1",
         (event["hostname"], rule_id),
     ).fetchone()
     if row:
         incident_id = row["id"]
         ids = json.loads(row["related_event_ids"] or "[]")
+        added_count = len(set(related) - set(ids))
         ids = list(dict.fromkeys(ids + related))[-100:]
         conn.execute(
-            "UPDATE threat_incidents SET event_count=MAX(event_count,?),last_seen=?,confidence=MAX(confidence,?),summary=?,related_event_ids=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
-            (len(ids), event["event_time"], confidence, summary, json.dumps(ids), incident_id),
+            "UPDATE threat_incidents SET event_count=event_count+?,last_seen=?,confidence=MAX(confidence,?),summary=?,related_event_ids=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (max(1, added_count), event["event_time"], confidence, summary, json.dumps(ids), incident_id),
         )
     else:
         cur = conn.execute(
