@@ -11,19 +11,22 @@ import zipfile
 from collections import Counter
 from pathlib import PurePosixPath
 from typing import Any
+from dependency_inventory import extract_dependencies
 
 MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
 MAX_ENTRIES = 5000
 MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
 MAX_SOURCE_FILE_BYTES = 1024 * 1024
+MAX_DEPENDENCY_COMPONENTS = 2000
 
 SUPPORTED_EXTENSIONS = {
     ".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs",
     ".java", ".kt", ".kts", ".go", ".rs", ".php", ".rb", ".sh", ".bash", ".ps1",
     ".yaml", ".yml", ".json", ".properties", ".env", ".xml", ".sql", ".pem", ".key",
-    ".toml", ".ini", ".conf", ".cfg", ".tf", ".hcl",
+    ".toml", ".ini", ".conf", ".cfg", ".tf", ".hcl", ".txt", ".mod", ".gradle",
 }
 PLACEHOLDER_VALUES = {"example", "changeme", "change-me", "placeholder", "dummy", "your-api-key", "test-secret"}
+DEPENDENCY_MANIFESTS = {"requirements.txt", "package.json", "package-lock.json", "pom.xml", "pom.properties", "go.mod", "cargo.lock", "poetry.lock", "pyproject.toml", "gemfile.lock", "composer.lock", "pipfile.lock", "gradle.lockfile"}
 
 class SourceAnalysisError(ValueError):
     pass
@@ -271,6 +274,7 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
     python_ast_parse_errors = 0
     total_uncompressed = 0
     languages: Counter[str] = Counter()
+    dependency_components: dict[str, dict[str, Any]] = {}
     names: list[str] = []
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         infos = archive.infolist()
@@ -292,7 +296,7 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
             if any(part.lower() in {".git", "node_modules", "vendor", "dist", "build", ".venv", "venv", "__pycache__"} for part in normalized.parts):
                 skipped_files += 1
                 continue
-            if normalized.suffix.lower() not in SUPPORTED_EXTENSIONS and normalized.name not in {".env", "Dockerfile"} and not normalized.name.startswith(".env."):
+            if normalized.suffix.lower() not in SUPPORTED_EXTENSIONS and normalized.name not in {".env", "Dockerfile"} and normalized.name.lower() not in DEPENDENCY_MANIFESTS and not normalized.name.startswith(".env."):
                 skipped_files += 1
                 continue
             if info.file_size > MAX_SOURCE_FILE_BYTES:
@@ -302,6 +306,13 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
                 data = archive.read(info)
             except (RuntimeError, zipfile.BadZipFile, OSError, EOFError, NotImplementedError) as exc:
                 raise SourceAnalysisError("A source archive entry could not be read") from exc
+            for component in extract_dependencies(path, data):
+                purl = component["purl"]
+                existing = dependency_components.get(purl)
+                if existing:
+                    existing["evidence"] = sorted(set(existing.get("evidence", []) + component.get("evidence", [])))
+                else:
+                    dependency_components[purl] = component
             readable, extension, ast_parsed = _scan_text_file(path, data, findings)
             if not readable:
                 skipped_files += 1
@@ -319,6 +330,16 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
             }.get(extension, "Other")
             languages[language] += 1
 
+    all_dependencies = [dependency_components[key] for key in sorted(dependency_components)]
+    dependencies = all_dependencies[:MAX_DEPENDENCY_COMPONENTS]
+    dependency_omitted = max(0, len(all_dependencies) - len(dependencies))
+    ecosystem_counts = Counter(item.get("ecosystem", "Other") for item in dependencies)
+    sbom = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "version": 1,
+        "components": dependencies,
+    }
     severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "informational": 4}
     findings.sort(key=lambda item: (severity_order.get(item["severity"], 9), item["evidence"]["file"], item["evidence"]["line"], item["rule_id"]))
     return {
@@ -333,6 +354,13 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
         "files_skipped": skipped_files,
         "python_ast_parse_errors": python_ast_parse_errors,
         "languages": dict(sorted(languages.items())),
+        "sbom": sbom,
+        "dependency_inventory": {
+            "component_count": len(dependencies),
+            "components_omitted": dependency_omitted,
+            "versioned_components_only": True,
+            "by_ecosystem": dict(sorted(ecosystem_counts.items())),
+        },
         "summary": {
             "finding_count": len(findings),
             "by_severity": {
