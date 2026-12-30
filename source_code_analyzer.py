@@ -246,7 +246,7 @@ def _scan_text_file(path: str, data: bytes, findings: list[dict[str, Any]]) -> t
             signal = "credential-like assignment" if rule_id.startswith("SRC-SECRET") else pattern.pattern[:120]
             findings.append(_finding(rule_id, title, severity, confidence, description, remediation, path, line_number, signal))
     if path.endswith((".env", ".pem", ".key")) and not any(f["evidence"]["file"] == path and f["rule_id"].startswith("SRC-SECRET") for f in findings):
-        if path.endswith((".pem", ".key")):
+        if PurePosixPath(path).suffix.lower() in {".pem", ".key"}:
             findings.append(_finding(
                 "SRC-SECRET-003", "Potential secret-bearing file included in source archive", "medium", "low",
                 "A PEM/key file is present in the source archive. The analyzer does not inspect or return its contents as a secret value.",
@@ -292,7 +292,10 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
             if info.file_size > MAX_SOURCE_FILE_BYTES:
                 skipped_files += 1
                 continue
-            data = archive.read(info)
+            try:
+                data = archive.read(info)
+            except (RuntimeError, zipfile.BadZipFile, OSError, EOFError) as exc:
+                raise SourceAnalysisError("A source archive entry could not be read") from exc
             parsed, extension = _scan_text_file(path, data, findings)
             if not parsed:
                 skipped_files += 1
