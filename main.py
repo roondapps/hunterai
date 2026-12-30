@@ -195,8 +195,11 @@ class EvidenceInput(BaseModel):
 
 @app.post("/api/v1/sensors/events", status_code=202)
 def ingest_sensor_event_route(data: SensorEventInput, request: Request):
+    actor = getattr(request.state, "user", None)
+    if not actor:
+        raise HTTPException(401, detail="A valid user session is required for sensor ingestion")
     try:
-        return ingest_sensor_event(data.model_dump(), request.state.user["username"])
+        return ingest_sensor_event(data.model_dump(), actor["username"])
     except SensorError as exc:
         raise HTTPException(422, detail=str(exc))
 
