@@ -232,4 +232,44 @@ def initialize_database():
             )
         """)
 
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS sensor_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fingerprint TEXT NOT NULL UNIQUE,
+                sensor_id TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                hostname TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                event_time TEXT NOT NULL,
+                process_name TEXT,
+                process_id INTEGER,
+                details_json TEXT NOT NULL DEFAULT '{}',
+                received_by TEXT NOT NULL,
+                received_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_sensor_events_host_time ON sensor_events(hostname, event_time)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_sensor_events_type_time ON sensor_events(event_type, event_time)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS threat_incidents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                rule_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                severity TEXT NOT NULL,
+                confidence REAL NOT NULL,
+                hostname TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                event_count INTEGER NOT NULL DEFAULT 1,
+                status TEXT NOT NULL DEFAULT 'open',
+                first_seen TEXT NOT NULL,
+                last_seen TEXT NOT NULL,
+                related_event_ids TEXT NOT NULL DEFAULT '[]',
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_threat_incidents_status_severity ON threat_incidents(status, severity)")
+
         conn.commit()

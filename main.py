@@ -30,6 +30,7 @@ from apk_analyzer import analyze_apk_bytes, APKAnalysisError
 from osv_vulnerability_lookup import lookup_osv_vulnerabilities
 from web_security_analyzer import analyze_response_headers
 from risk_prioritization import summarize_findings
+from threat_sensor import (SensorError, ingest_sensor_event, list_sensor_events, list_threat_incidents, sensor_summary)
 
 # Load the shared API token before middleware evaluates the first request.
 load_dotenv(Path(__file__).parent / ".env", override=True)
@@ -156,6 +157,17 @@ class ScanJobInput(BaseModel):
     program_id: int = Field(gt=0)
     scan_type: Literal["passive_recon", "web_headers", "full_authorized"]
 
+class SensorEventInput(BaseModel):
+    sensor_id: str = Field(min_length=1, max_length=128)
+    platform: Literal["windows", "linux", "android", "macos", "unknown"] = "unknown"
+    hostname: str = Field(min_length=1, max_length=128)
+    event_type: Literal["process_start", "file_change", "network_connection", "security_control_change", "backup_change"]
+    event_time: str = Field(min_length=20, max_length=40)
+    process_name: str | None = Field(default=None, max_length=255)
+    process_id: int | None = Field(default=None, ge=0)
+    details: dict = Field(default_factory=dict)
+
+
 class AgentTaskInput(BaseModel):
     program_id: int = Field(gt=0)
     task_type: str = Field(min_length=1, max_length=80)
@@ -179,6 +191,37 @@ class FindingVerificationInput(BaseModel):
 class EvidenceInput(BaseModel):
     evidence_type: str = Field(min_length=1, max_length=30)
     content: str = Field(min_length=1, max_length=20000)
+
+
+@app.post("/api/v1/sensors/events", status_code=202)
+def ingest_sensor_event_route(data: SensorEventInput, request: Request):
+    actor = getattr(request.state, "user", None)
+    if not actor:
+        raise HTTPException(401, detail="A valid user session is required for sensor ingestion")
+    try:
+        return ingest_sensor_event(data.model_dump(), actor["username"])
+    except SensorError as exc:
+        raise HTTPException(422, detail=str(exc))
+
+
+@app.get("/api/v1/sensors/events")
+def get_sensor_events(limit: int = 100):
+    items = list_sensor_events(limit)
+    return {"total": len(items), "events": items}
+
+
+@app.get("/api/v1/sensors/incidents")
+def get_sensor_incidents(status: str | None = "open", limit: int = 100):
+    try:
+        items = list_threat_incidents(status, limit)
+        return {"total": len(items), "incidents": items}
+    except SensorError as exc:
+        raise HTTPException(422, detail=str(exc))
+
+
+@app.get("/api/v1/sensors/summary")
+def get_sensor_summary():
+    return sensor_summary()
 
 
 @app.post("/api/v1/auth/login")
