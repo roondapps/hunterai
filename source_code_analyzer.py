@@ -124,7 +124,7 @@ class _PythonSecurityVisitor(ast.NodeVisitor):
                 name + "(verify=False)",
             )
 
-        if name in {"ssl._create_unverified_context", "urllib3.disable_warnings"}:
+        if name == "ssl._create_unverified_context":
             self.add(
                 node, "PY-TLS-002", "TLS verification bypass indicator", "medium", "medium",
                 "The code references an API commonly used to suppress or bypass TLS validation.",
