@@ -114,7 +114,7 @@ async function loadSensorDashboard(){
   if(status)status.textContent='Data backend diperbarui '+new Date().toLocaleTimeString();
  }catch(err){if(status)status.textContent='Gagal memuat: '+err.message;const ib=$('sensor-incidents');if(ib)ib.textContent='Data insiden tidak tersedia.';const eb=$('sensor-events');if(eb)eb.textContent='Data event tidak tersedia.';}
 }
-function bindPage(page){
+async function bindPage(page){
 if(page==='sensors'){loadSensorDashboard();}
 if(state.scanPollTimer){clearTimeout(state.scanPollTimer);state.scanPollTimer=null;}
 if(page==='scans' && state.scans.some(s=>['running','queued','pending'].includes(String(s.status).toLowerCase()))){
