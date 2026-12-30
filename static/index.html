@@ -156,7 +156,7 @@ $('apk-form')?.addEventListener('submit',async e=>{
  if(msg)msg.textContent='Analisis statis berjalan…';
  try{
   const url=API+'/apk/analyze?program_id='+encodeURIComponent(programId)+'&lookup_osv='+(lookup?'true':'false');
-  const response=await fetch(url,{method:'POST',headers:headers({'X-APK-Filename':file.name.replace(/[\\r\\n]/g,'').slice(0,128)}),body:file});
+  const response=await fetch(url,{method:'POST',headers:headers({'X-APK-Filename':file.name.replaceAll(String.fromCharCode(10),'').replaceAll(String.fromCharCode(13),'').slice(0,128)}),body:file});
   const data=await response.json();
   if(!response.ok)throw new Error(data.detail||('HTTP '+response.status));
   renderApkReport(data);if(msg)msg.textContent='Analisis selesai. Laporan disimpan; APK asli tidak disimpan.';
