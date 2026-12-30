@@ -1,5 +1,7 @@
 # RONDAPPS HunterAI
 
+> Product direction: **AI-Powered Cybersecurity Research & Vulnerability Intelligence Platform**. See [docs/PRODUCT_CONCEPT.md](docs/PRODUCT_CONCEPT.md) for the canonical architecture, module maturity, safety principles, and delivery sequence. WhatsApp and business automation are not part of HunterAI's core product.
+
 Enterprise-oriented cybersecurity research assistant for **authorized** bug bounty and defensive security work.
 
 ## Architecture direction
