@@ -20,7 +20,7 @@ MAX_SOURCE_FILE_BYTES = 1024 * 1024
 SUPPORTED_EXTENSIONS = {
     ".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs",
     ".java", ".kt", ".kts", ".go", ".rs", ".php", ".rb",
-    ".yaml", ".yml", ".json", ".properties", ".env", ".xml", ".sql",
+    ".yaml", ".yml", ".json", ".properties", ".env", ".xml", ".sql", ".pem", ".key",
 }
 PLACEHOLDER_VALUES = {"example", "changeme", "change-me", "placeholder", "dummy", "your-api-key", "test-secret"}
 
