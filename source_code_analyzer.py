@@ -19,8 +19,9 @@ MAX_SOURCE_FILE_BYTES = 1024 * 1024
 
 SUPPORTED_EXTENSIONS = {
     ".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs",
-    ".java", ".kt", ".kts", ".go", ".rs", ".php", ".rb",
+    ".java", ".kt", ".kts", ".go", ".rs", ".php", ".rb", ".sh", ".bash", ".ps1",
     ".yaml", ".yml", ".json", ".properties", ".env", ".xml", ".sql", ".pem", ".key",
+    ".toml", ".ini", ".conf", ".cfg", ".tf", ".hcl",
 }
 PLACEHOLDER_VALUES = {"example", "changeme", "change-me", "placeholder", "dummy", "your-api-key", "test-secret"}
 
@@ -246,7 +247,7 @@ def _scan_text_file(path: str, data: bytes, findings: list[dict[str, Any]]) -> t
             signal = "credential-like assignment" if rule_id.startswith("SRC-SECRET") else pattern.pattern[:120]
             findings.append(_finding(rule_id, title, severity, confidence, description, remediation, path, line_number, signal))
     suffix = PurePosixPath(path).suffix.lower()
-    sensitive_config = PurePosixPath(path).name == ".env"
+    sensitive_config = PurePosixPath(path).name == ".env" or PurePosixPath(path).name.startswith(".env.")
     if (sensitive_config or suffix in {".pem", ".key"}) and not any(f["evidence"]["file"] == path and f["rule_id"].startswith("SRC-SECRET") for f in findings):
         findings.append(_finding(
             "SRC-SECRET-003", "Sensitive configuration or key file included in source archive", "medium", "low",
@@ -290,7 +291,7 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
             total_uncompressed += info.file_size
             if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
                 raise SourceAnalysisError("Source archive expands beyond the 200 MiB limit")
-            if normalized.suffix.lower() not in SUPPORTED_EXTENSIONS and normalized.name not in {".env", "Dockerfile"}:
+            if normalized.suffix.lower() not in SUPPORTED_EXTENSIONS and normalized.name != "Dockerfile" and not normalized.name.startswith(".env."):
                 skipped_files += 1
                 continue
             if info.file_size > MAX_SOURCE_FILE_BYTES:
@@ -311,7 +312,7 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
                 ".cjs": "JavaScript", ".ts": "TypeScript", ".tsx": "TypeScript", ".java": "Java",
                 ".kt": "Kotlin", ".kts": "Kotlin", ".go": "Go", ".rs": "Rust", ".php": "PHP",
                 ".rb": "Ruby", ".sql": "SQL", ".xml": "XML", ".yaml": "YAML", ".yml": "YAML",
-                ".json": "JSON", ".properties": "Properties", ".env": "Environment",
+                ".json": "JSON", ".properties": "Properties", ".env": "Environment", ".toml": "TOML", ".ini": "INI", ".conf": "Config", ".cfg": "Config", ".tf": "Terraform", ".hcl": "HCL", ".sh": "Shell", ".bash": "Shell", ".ps1": "PowerShell",
             }.get(extension, "Other")
             languages[language] += 1
 
