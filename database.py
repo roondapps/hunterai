@@ -234,6 +234,20 @@ def initialize_database():
 
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS sensor_credentials (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sensor_id TEXT NOT NULL UNIQUE,
+                platform TEXT NOT NULL,
+                hostname TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                created_by TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                last_seen_at DATETIME,
+                revoked_at DATETIME
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_sensor_credentials_active ON sensor_credentials(sensor_id, revoked_at)")
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS sensor_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 fingerprint TEXT NOT NULL UNIQUE,
