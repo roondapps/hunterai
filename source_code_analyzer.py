@@ -291,7 +291,7 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
             total_uncompressed += info.file_size
             if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
                 raise SourceAnalysisError("Source archive expands beyond the 200 MiB limit")
-            if normalized.suffix.lower() not in SUPPORTED_EXTENSIONS and normalized.name != "Dockerfile" and not normalized.name.startswith(".env."):
+            if normalized.suffix.lower() not in SUPPORTED_EXTENSIONS and normalized.name not in {".env", "Dockerfile"} and not normalized.name.startswith(".env."):
                 skipped_files += 1
                 continue
             if info.file_size > MAX_SOURCE_FILE_BYTES:
