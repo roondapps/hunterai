@@ -138,6 +138,19 @@ function Convert-Event([System.Diagnostics.Eventing.Reader.EventRecord]$Event) {
     }
 
     if (-not $eventType) { return $null }
+    foreach ($key in @("file_path", "process_path", "parent_process")) {
+        if ($details.ContainsKey($key) -and $details[$key].Length -gt 1024) {
+            $details[$key] = $details[$key].Substring(0, 1024)
+        }
+    }
+    foreach ($key in @("remote_domain", "source_channel", "source_event_id", "source_event_code")) {
+        if ($details.ContainsKey($key) -and $details[$key].Length -gt 255) {
+            $details[$key] = $details[$key].Substring(0, 255)
+        }
+    }
+    if ($processName -and $processName.Length -gt 255) {
+        $processName = $processName.Substring(0, 255)
+    }
     if ($processId) {
         $parsedPid = 0
         if ([int]::TryParse([string]$processId, [ref]$parsedPid) -and $parsedPid -ge 0) {
