@@ -471,3 +471,8 @@ Source Code Audit now extracts exact, version-pinned dependency components from 
 ## Finding Evidence Workflow (Phase 42)
 
 Analysts can promote an individual APK or source-code static signal into the central Findings register. Promotion is idempotent, preserves report provenance and SHA-256 evidence metadata, and always creates an unverified finding. Human review is required before any signal can be marked confirmed. See [Finding Evidence Workflow](docs/FINDING_EVIDENCE_WORKFLOW.md).
+
+
+## Evidence Integrity (Phase 43)
+
+New finding evidence is stored with a SHA-256 content fingerprint. The evidence view and generated reports show whether the current content matches its recorded digest. Historical evidence without a digest is labelled `legacy_unverified`, not silently treated as verified. SHA-256 is an integrity fingerprint, not a digital signature; protect the database and backups independently. See [Evidence Integrity](docs/EVIDENCE_INTEGRITY.md).
