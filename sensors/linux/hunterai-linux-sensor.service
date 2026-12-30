@@ -1,0 +1,28 @@
+[Unit]
+Description=HunterAI Linux Audit Telemetry Sensor
+Wants=network-online.target
+After=network-online.target auditd.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+EnvironmentFile=/etc/hunterai/sensor.env
+WorkingDirectory=/opt/hunterai
+ExecStart=/usr/bin/python3 /opt/hunterai/sensors/linux/hunterai_audit_sensor.py
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/lib/hunterai-sensor
+
+[Install]
+WantedBy=multi-user.target
