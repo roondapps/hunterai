@@ -107,8 +107,11 @@ def parse_event(block: str, hostname: str, sensor_id: str) -> dict[str, Any] | N
         "details": details,
     }
 
-def run_ausearch(checkpoint: Path) -> str:
-    command = ["ausearch", "--checkpoint", str(checkpoint), "-ts", "recent", "--format", "raw"]
+def run_ausearch(checkpoint: Path, recent_baseline: bool = False) -> str:
+    command = ["ausearch", "--checkpoint", str(checkpoint)]
+    if recent_baseline:
+        command.extend(["-ts", "recent"])
+    command.extend(["--format", "raw"])
     result = subprocess.run(command, capture_output=True, text=True, timeout=45, check=False)
     # ausearch uses exit status 1 when a search returns no matching events.
     if result.returncode not in (0, 1):
@@ -228,7 +231,7 @@ def main() -> int:
             elif pending_checkpoint.exists():
                 pending_checkpoint.unlink()
 
-            raw = run_ausearch(pending_checkpoint)
+            raw = run_ausearch(pending_checkpoint, recent_baseline=not checkpoint.exists())
             discovered = parse_output(raw, hostname, sensor_id)
             seen = set()
             for event in discovered:
