@@ -171,19 +171,26 @@ Write-Host "HunterAI Windows sensor started. Historical events are not uploaded.
 while ($true) {
     foreach ($channel in $Channels) {
         try {
-            $events = @(Get-WinEvent -FilterHashtable @{ LogName = $channel.Name; Id = $channel.Ids } -MaxEvents $MaxEventsPerChannel -ErrorAction Stop |
-                Where-Object { [long]$_.RecordId -gt [long]$state[$channel.Name] } |
-                Sort-Object RecordId)
+            $batchCount = 0
+            do {
+                $checkpoint = [long]$state[$channel.Name]
+                $idFilter = ($channel.Ids | ForEach-Object { "EventID=$_" }) -join " or "
+                $xpath = "*[System[($idFilter) and (EventRecordID > $checkpoint)]]"
+                $events = @(Get-WinEvent -LogName $channel.Name -FilterXPath $xpath -Oldest -MaxEvents $MaxEventsPerChannel -ErrorAction SilentlyContinue |
+                    Sort-Object RecordId)
 
-            foreach ($event in $events) {
-                $payload = Convert-Event -Event $event
-                if ($null -ne $payload) {
-                    Send-Event -Payload $payload
+                foreach ($event in $events) {
+                    $payload = Convert-Event -Event $event
+                    if ($null -ne $payload) {
+                        Send-Event -Payload $payload
+                    }
+                    # Advance only after successful processing/transmission.
+                    $state[$channel.Name] = [long]$event.RecordId
+                    Save-State -State $state
                 }
-                # Advance only after successful processing/transmission.
-                $state[$channel.Name] = [long]$event.RecordId
-                Save-State -State $state
-            }
+                $batchCount++
+                # Drain at most 10 batches per channel per cycle; continue next cycle if backlog remains.
+            } while ($events.Count -eq $MaxEventsPerChannel -and $batchCount -lt 10)
         } catch {
             # Keep the last committed checkpoint. Retry on the next poll.
             Write-Warning "Collector could not process channel '$($channel.Name)': $($_.Exception.Message)"
