@@ -479,13 +479,24 @@ async def analyze_android_apk(program_id: int, request: Request, lookup_osv: boo
     if lookup_osv:
         # Explicit opt-in: send only versioned Maven package identifiers, never the APK.
         report["osv_lookup"] = await asyncio.to_thread(lookup_osv_vulnerabilities, report["sbom"])
+    report["program_id"] = program_id
+    report["human_verification_required"] = True
+    report_json = json.dumps(report, sort_keys=True, separators=(",", ":"))
+    if len(report_json.encode("utf-8")) > 10 * 1024 * 1024:
+        raise HTTPException(413, detail="APK analysis report exceeds the 10 MiB persistence limit")
     with get_connection() as conn:
+        cursor = conn.execute(
+            "INSERT INTO apk_analysis_reports(program_id,filename,sha256,finding_count,report_json,created_by) VALUES(?,?,?,?,?,?)",
+            (program_id, report["filename"], report["sha256"], report["summary"]["finding_count"], report_json, request.state.user["username"]),
+        )
+        analysis_id = cursor.lastrowid
         conn.execute(
             "INSERT INTO audit_logs (actor, action, details) VALUES (?, ?, ?)",
             (
                 request.state.user["username"],
                 "apk.static_analysis.completed",
                 json.dumps({
+                    "analysis_id": analysis_id,
                     "program_id": program_id,
                     "sha256": report["sha256"],
                     "finding_count": report["summary"]["finding_count"],
@@ -496,8 +507,35 @@ async def analyze_android_apk(program_id: int, request: Request, lookup_osv: boo
             ),
         )
         conn.commit()
-    report["program_id"] = program_id
-    report["human_verification_required"] = True
+    report["analysis_id"] = analysis_id
+    return report
+
+
+@app.get("/api/v1/apk/reports")
+def list_apk_analysis_reports(program_id: int | None = None, limit: int = 50):
+    limit = max(1, min(limit, 100))
+    with get_connection() as conn:
+        if program_id is None:
+            rows = conn.execute(
+                "SELECT id,program_id,filename,sha256,finding_count,created_by,created_at FROM apk_analysis_reports ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id,program_id,filename,sha256,finding_count,created_by,created_at FROM apk_analysis_reports WHERE program_id=? ORDER BY id DESC LIMIT ?",
+                (program_id, limit),
+            ).fetchall()
+    return {"total": len(rows), "reports": [dict(row) for row in rows]}
+
+
+@app.get("/api/v1/apk/reports/{report_id}")
+def get_apk_analysis_report(report_id: int):
+    with get_connection() as conn:
+        row = conn.execute("SELECT report_json FROM apk_analysis_reports WHERE id=?", (report_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, detail="APK analysis report not found")
+    report = json.loads(row["report_json"])
+    report["analysis_id"] = report_id
     return report
 
 

@@ -451,3 +451,8 @@ HunterAI now correlates endpoint events into explainable multi-signal incidents,
 ## Network Threat Detection (Phase 38)
 
 The correlation engine now evaluates repeated connections to the same public IP for regular intervals over a 15-minute window. This is a medium-priority beaconing candidate, not proof of command-and-control. The Linux audit collector decodes IPv4/IPv6 socket addresses from audit SOCKADDR records; Windows Sysmon network telemetry already provides destination IP/hostname metadata. Private, loopback, and reserved IP ranges are excluded from this periodic-public-destination rule.
+
+
+## Mobile / APK Research Workflow (Phase 39)
+
+The dashboard now provides an authorized APK upload workflow, report history, and persistent static-analysis reports. The APK is never installed or executed and the original binary is not stored; only the static report and metadata are retained. OSV.dev lookup remains opt-in and sends only versioned Maven package identifiers from the SBOM, not APK bytes. See [Mobile / APK Research](docs/MOBILE_APK_RESEARCH.md).
