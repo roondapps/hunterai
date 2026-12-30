@@ -98,7 +98,8 @@ function sensors(){return pageHead('Advanced Threat Sensors','Data telemetry nya
 '<div class="grid stats" id="sensor-stats"><div class="stat"><div class="k">EVENT TELEMETRY</div><div class="v">—</div><div class="hint">Memuat data backend</div></div><div class="stat"><div class="k">SENSOR AKTIF 24 JAM</div><div class="v">—</div><div class="hint">Berdasarkan event diterima</div></div><div class="stat"><div class="k">INSIDEN TERBUKA</div><div class="v">—</div><div class="hint">Perlu investigasi</div></div><div class="stat"><div class="k">KRITIS / TINGGI</div><div class="v">—</div><div class="hint">Prioritas penanganan</div></div></div>'+
 '<div class="row" style="margin:12px 0"><button class="btn secondary small" id="sensor-refresh">Perbarui telemetry</button><span class="tiny" id="sensor-status">Memuat…</span></div>'+
 '<div class="grid cols">'+panel('Insiden ancaman','<div id="sensor-incidents">Memuat insiden…</div>')+panel('Event sensor terbaru','<div id="sensor-events">Memuat event…</div>')+'</div>'+
-panel('Aturan deteksi aktif','<div class="item"><b>RANSOMWARE_FILE_CHANGE_BURST</b><div class="item-meta">80 perubahan file dalam 60 detik pada host yang sama · Risiko tinggi · sinyal perilaku, bukan konfirmasi ransomware.</div></div><div class="item"><b>BACKUP_TAMPERING_SIGNAL</b><div class="item-meta">Perubahan backup dilaporkan sensor · Risiko kritis · perlu validasi operator.</div></div><div class="item"><b>SECURITY_CONTROL_CHANGE</b><div class="item-meta">Perubahan kontrol keamanan · Risiko tinggi.</div></div>')}
+panel('Aturan deteksi aktif','<div class="item"><b>RANSOMWARE_FILE_CHANGE_BURST</b><div class="item-meta">80 perubahan file dalam 60 detik pada host yang sama · Risiko tinggi · sinyal perilaku, bukan konfirmasi ransomware.</div></div><div class="item"><b>BACKUP_TAMPERING_SIGNAL</b><div class="item-meta">Perubahan backup dilaporkan sensor · Risiko kritis · perlu validasi operator.</div></div><div class="item"><b>SECURITY_CONTROL_CHANGE</b><div class="item-meta">Perubahan kontrol keamanan · Risiko tinggi.</div></div>')+
+(state.user&&state.user.role==='admin'?panel('Daftarkan endpoint Windows','<form id="sensor-enroll-form"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px"><label>Sensor ID<input name="sensor_id" required maxlength="128" placeholder="WS-KANTOR-01"></label><label>Hostname<input name="hostname" required maxlength="128" placeholder="NAMA-PC"></label><label>Platform<select name="platform"><option value="windows">Windows</option></select></label></div><button class="btn primary" type="submit" style="margin-top:12px">Buat kredensial sensor</button><p class="tiny" id="sensor-enroll-msg">Token hanya ditampilkan satu kali setelah dibuat.</p><pre id="sensor-enroll-result" class="report" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></form>')+panel('Endpoint terdaftar','<div id="sensor-credentials">Memuat perangkat…</div>'):'')}
 function audit(){return pageHead('Audit Log','Riwayat aktivitas yang dicatat backend untuk keperluan penelusuran.')+'<div class="panel" id="audit-list">Memuat audit log…</div>'}
 async function loadSensorDashboard(){
  const status=$('sensor-status');if(status)status.textContent='Memuat data sensor…';
@@ -111,6 +112,13 @@ async function loadSensorDashboard(){
   if(ib)ib.innerHTML=(incidents.incidents||[]).length?incidents.incidents.map(x=>'<div class="item"><div class="item-title">'+esc(x.title)+' <span class="pill '+(x.severity==='critical'?'bad':'')+'">'+esc(x.severity.toUpperCase())+'</span></div><div class="item-meta">'+esc(x.hostname)+' · '+esc(x.platform)+' · '+esc(x.rule_id)+' · '+esc(x.event_count)+' event · keyakinan '+Math.round(Number(x.confidence)*100)+'%</div><div>'+esc(x.summary)+'</div><div class="tiny">Pertama: '+esc(x.first_seen)+' · Terakhir: '+esc(x.last_seen)+'</div></div>').join(''):empty('Belum ada insiden terbuka.');
   const eb=$('sensor-events');
   if(eb)eb.innerHTML=(events.events||[]).length?events.events.map(x=>'<div class="item"><div class="item-title">'+esc(x.event_type)+' · '+esc(x.hostname)+'</div><div class="item-meta">'+esc(x.platform)+' · sensor '+esc(x.sensor_id)+' · '+esc(x.event_time)+'</div><div class="tiny">'+esc(x.process_name||'Proses tidak disertakan')+' · PID '+esc(x.process_id??'—')+'</div></div>').join(''):empty('Belum ada telemetry. Endpoint agent belum mengirim event.');
+  if(state.user&&state.user.role==='admin'){
+   try{
+    const enrolled=await api('/sensors/credentials');
+    const box=$('sensor-credentials');
+    if(box)box.innerHTML=(enrolled.credentials||[]).length?enrolled.credentials.map(x=>'<div class="item"><div class="item-title">'+esc(x.sensor_id)+' <span class="pill '+(x.revoked_at?'bad':'ok')+'">'+(x.revoked_at?'DICABUT':'AKTIF')+'</span></div><div class="item-meta">'+esc(x.platform)+' · '+esc(x.hostname)+' · Dibuat '+esc(x.created_at)+' · Terakhir aktif '+esc(x.last_seen_at||'belum terhubung')+'</div>'+(!x.revoked_at?'<button class="btn danger small" data-revoke-sensor="'+esc(x.sensor_id)+'">Cabut token</button>':'')+'</div>').join(''):empty('Belum ada endpoint terdaftar.');
+   }catch(e){const box=$('sensor-credentials');if(box)box.textContent=e.message;}
+  }
   if(status)status.textContent='Data backend diperbarui '+new Date().toLocaleTimeString();
  }catch(err){if(status)status.textContent='Gagal memuat: '+err.message;const ib=$('sensor-incidents');if(ib)ib.textContent='Data insiden tidak tersedia.';const eb=$('sensor-events');if(eb)eb.textContent='Data event tidak tersedia.';}
 }
@@ -121,6 +129,21 @@ if(page==='scans' && state.scans.some(s=>['running','queued','pending'].includes
  state.scanPollTimer=setTimeout(async()=>{try{await refreshCore();}finally{if(state.page==='scans')render('scans');}},2500);
 }
 $('sensor-refresh')?.addEventListener('click',loadSensorDashboard);
+$('sensor-enroll-form')?.addEventListener('submit',async e=>{
+ e.preventDefault();const f=new FormData(e.target);const msg=$('sensor-enroll-msg');const result=$('sensor-enroll-result');
+ if(msg)msg.textContent='Mendaftarkan endpoint…';if(result)result.textContent='';
+ try{
+  const d=await api('/sensors/enroll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sensor_id:String(f.get('sensor_id')).trim(),hostname:String(f.get('hostname')).trim(),platform:String(f.get('platform'))})});
+  if(msg)msg.textContent='Endpoint terdaftar. Simpan token sekarang; token tidak dapat ditampilkan lagi.';
+  if(result)result.textContent='Sensor ID: '+d.sensor_id+'\nPlatform: '+d.platform+'\nHostname: '+d.hostname+'\nSensor token: '+d.token;
+  await loadSensorDashboard();
+ }catch(err){if(msg)msg.textContent=err.message;}
+});
+document.querySelectorAll('[data-revoke-sensor]').forEach(b=>b.addEventListener('click',async()=>{
+ const id=b.dataset.revokeSensor;if(!confirm('Cabut kredensial sensor '+id+'? Sensor akan berhenti mengirim telemetry.'))return;
+ try{await api('/sensors/'+encodeURIComponent(id)+'/credential',{method:'DELETE'});await loadSensorDashboard()}catch(err){alert(err.message)}
+}));
+
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>render(b.dataset.go));$('refresh-all')?.addEventListener('click',async()=>{await refreshCore();render('overview')});
 $('program-form')?.addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target);try{await api('/programs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.get('name'),platform:f.get('platform'),policy_url:f.get('policy_url')||null,in_scope:String(f.get('in_scope')).split('\n').map(x=>x.trim()).filter(Boolean),out_scope:String(f.get('out_scope')).split('\n').map(x=>x.trim()).filter(Boolean),authorization_confirmed:f.get('authorized')==='on'})});$('program-msg').textContent='Program berhasil disimpan.';await refreshCore();render('programs')}catch(err){$('program-msg').textContent=err.message}});
 document.querySelectorAll('[data-assets]').forEach(b=>b.onclick=()=>{render('assets');setTimeout(()=>{$('asset-program').value=b.dataset.assets;$('asset-program').dispatchEvent(new Event('change'))},0)});
