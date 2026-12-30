@@ -40,6 +40,8 @@ def required_permission(method: str, path: str) -> str | None:
         return "sensors.write"
     if path in {"/api/v1/sensors/events", "/api/v1/sensors/incidents", "/api/v1/sensors/summary"} and method == "GET":
         return "sensors.read"
+    if re.fullmatch(r"/api/v1/sensors/incidents/\\d+/status", path) and method == "PATCH":
+        return "sensors.manage"
 
     if path == "/api/v1/agent/tasks":
         return {"GET": "approvals.read", "POST": "scans.run"}.get(method, "__deny__")
