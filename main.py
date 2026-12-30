@@ -27,6 +27,7 @@ from login_rate_limit import is_login_blocked, record_login_failure, clear_login
 from security_audit import record_auth_event
 from operational_status import get_operational_status, OperationalStatusError
 from apk_analyzer import analyze_apk_bytes, APKAnalysisError
+from source_code_analyzer import analyze_source_archive, SourceAnalysisError
 from osv_vulnerability_lookup import lookup_osv_vulnerabilities
 from web_security_analyzer import analyze_response_headers
 from risk_prioritization import summarize_findings
@@ -534,6 +535,90 @@ def get_apk_analysis_report(report_id: int):
         row = conn.execute("SELECT report_json FROM apk_analysis_reports WHERE id=?", (report_id,)).fetchone()
     if row is None:
         raise HTTPException(404, detail="APK analysis report not found")
+    report = json.loads(row["report_json"])
+    report["analysis_id"] = report_id
+    return report
+
+
+@app.post("/api/v1/code/analyze")
+async def analyze_source_code_archive(program_id: int, request: Request):
+    if getattr(request.state, "user", None) is None:
+        raise HTTPException(401, detail="A valid user session is required for source code analysis")
+    if program_id <= 0:
+        raise HTTPException(422, detail="program_id must be positive")
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > 50 * 1024 * 1024:
+                raise HTTPException(413, detail="Source archive exceeds the 50 MiB analysis limit")
+        except ValueError:
+            raise HTTPException(400, detail="Invalid Content-Length")
+    with get_connection() as conn:
+        program = conn.execute(
+            "SELECT id, authorization_confirmed FROM programs WHERE id=?", (program_id,)
+        ).fetchone()
+    if program is None:
+        raise HTTPException(404, detail="Program not found")
+    if not program["authorization_confirmed"]:
+        raise HTTPException(403, detail="Program authorization must be confirmed before source code analysis")
+
+    chunks = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > 50 * 1024 * 1024:
+            raise HTTPException(413, detail="Source archive exceeds the 50 MiB analysis limit")
+        chunks.append(chunk)
+    filename = request.headers.get("x-source-filename", "source.zip")
+    try:
+        report = analyze_source_archive(b"".join(chunks), filename)
+    except SourceAnalysisError as exc:
+        raise HTTPException(422, detail=str(exc))
+    report["program_id"] = program_id
+    report["human_verification_required"] = True
+    report_json = json.dumps(report, sort_keys=True, separators=(",", ":"))
+    if len(report_json.encode("utf-8")) > 10 * 1024 * 1024:
+        raise HTTPException(413, detail="Source analysis report exceeds the 10 MiB persistence limit")
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "INSERT INTO source_code_analysis_reports(program_id,filename,sha256,finding_count,report_json,created_by) VALUES(?,?,?,?,?,?)",
+            (program_id, report["filename"], report["sha256"], report["summary"]["finding_count"], report_json, request.state.user["username"]),
+        )
+        analysis_id = cursor.lastrowid
+        conn.execute(
+            "INSERT INTO audit_logs(actor,action,details) VALUES(?,?,?)",
+            (request.state.user["username"], "source.static_analysis.completed",
+             json.dumps({"analysis_id": analysis_id, "program_id": program_id, "sha256": report["sha256"],
+                         "finding_count": report["summary"]["finding_count"], "analysis_mode": "static_only"}, sort_keys=True)),
+        )
+        conn.commit()
+    report["analysis_id"] = analysis_id
+    return report
+
+
+@app.get("/api/v1/code/reports")
+def list_source_code_reports(program_id: int | None = None, limit: int = 50):
+    limit = max(1, min(limit, 100))
+    with get_connection() as conn:
+        if program_id is None:
+            rows = conn.execute(
+                "SELECT id,program_id,filename,sha256,finding_count,created_by,created_at FROM source_code_analysis_reports ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id,program_id,filename,sha256,finding_count,created_by,created_at FROM source_code_analysis_reports WHERE program_id=? ORDER BY id DESC LIMIT ?",
+                (program_id, limit),
+            ).fetchall()
+    return {"total": len(rows), "reports": [dict(row) for row in rows]}
+
+
+@app.get("/api/v1/code/reports/{report_id}")
+def get_source_code_report(report_id: int):
+    with get_connection() as conn:
+        row = conn.execute("SELECT report_json FROM source_code_analysis_reports WHERE id=?", (report_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, detail="Source code report not found")
     report = json.loads(row["report_json"])
     report["analysis_id"] = report_id
     return report

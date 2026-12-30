@@ -456,3 +456,8 @@ The correlation engine now evaluates repeated connections to the same public IP 
 ## Mobile / APK Research Workflow (Phase 39)
 
 The dashboard now provides an authorized APK upload workflow, report history, and persistent static-analysis reports. The APK is never installed or executed and the original binary is not stored; only the static report and metadata are retained. OSV.dev lookup remains opt-in and sends only versioned Maven package identifiers from the SBOM, not APK bytes. See [Mobile / APK Research](docs/MOBILE_APK_RESEARCH.md).
+
+
+## Source Code Audit (Phase 40)
+
+HunterAI now accepts bounded ZIP source archives from authorized programs and performs non-executing static analysis. The analyzer uses Python AST checks plus language-aware pattern indicators for dynamic execution, unsafe deserialization, shell execution, SQL construction, TLS bypass, WebView bridges, unsafe HTML insertion, weak crypto, and possible embedded secrets. Reports are persisted for review; the source archive itself is not retained. See [Source Code Audit](docs/SOURCE_CODE_AUDIT.md).

@@ -20,7 +20,7 @@ HunterAI is a defensive cybersecurity research platform for authorized assessmen
 - **Recon Intelligence:** authorized program scope, passive asset discovery, asset inventory, and provenance tracking.
 - **Web Security Research:** bounded web assessment, security-header analysis, safe crawling, and evidence capture.
 - **Mobile Research:** static APK analysis, manifest and component review, permission analysis, secret-pattern detection, and dependency intelligence.
-- **Source Code Auditor:** planned static code analysis, insecure-pattern detection, dependency review, and remediation guidance.
+- **Source Code Auditor:** initial non-executing ZIP source analysis with Python AST and cross-language security patterns; deeper dataflow, compiler, and dependency analysis remain planned.
 - **Fuzzing Laboratory:** planned controlled fuzzing against explicitly authorized targets or local test fixtures, with strict request and resource limits.
 - **Vulnerability Triage:** deduplication, severity support, confidence, false-positive review, and human verification.
 - **Research Reports:** reproducible technical reports with evidence, scope, timestamps, limitations, and remediation.
@@ -81,7 +81,7 @@ A dashboard item must not imply that a capability is implemented when it is only
 2. Improve recon and asset provenance/correlation.
 3. Strengthen web security research and evidence capture.
 4. Extend APK/mobile static analysis.
-5. Implement source-code audit as an isolated module.
+5. Expand the initial source-code audit module with language-aware dataflow, compiler-aware analysis, and dependency intelligence.
 6. Build controlled fuzzing harnesses and local lab fixtures.
 7. Implement AI Research Brain with provider abstraction, RAG, citations, and validated structured output.
 8. Add specialized agents with approval gates and audit trails.
