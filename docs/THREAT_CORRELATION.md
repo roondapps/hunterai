@@ -9,6 +9,7 @@ HunterAI's sensor pipeline correlates observed metadata into investigation signa
 | RANSOMWARE_FILE_CHANGE_BURST | At least 80 file-create/change events on one host in 60 seconds | High | Possible mass file rewrite activity; can also be legitimate bulk processing |
 | RANSOMWARE_MULTI_SIGNAL | At least 80 file events in five minutes plus a backup or security-control change on the same host | Critical | Stronger multi-signal ransomware-like pattern; still requires human verification |
 | PROCESS_START_NETWORK_ACTIVITY | Same process ID and name starts, then makes a network connection within 120 seconds | Low | Common application behavior; review only when process or destination is unusual |
+| PERIODIC_PUBLIC_NETWORK_CONNECTION | At least six connections to one public IP in 15 minutes, with regular 30–300 second intervals | Medium | Possible beaconing pattern; monitoring and synchronization clients can behave similarly |
 | IDENTITY_SECURITY_CHANGE_CHAIN | Identity database and security configuration changes on one host within ten minutes | High | May indicate coordinated account/persistence changes; can also be planned administration |
 | LINUX_IDENTITY_FILE_CHANGE | A monitored account/group database path changes | Medium | Verify against approved account-management activity |
 | BACKUP_TAMPERING_SIGNAL | A monitored backup path reports a write or attribute change | High | Can be routine backup activity; do not treat as proof of tampering |

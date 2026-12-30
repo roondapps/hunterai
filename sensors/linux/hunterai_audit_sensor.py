@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import ipaddress
 import os
 import re
 import shutil
@@ -47,6 +48,23 @@ def field_value(line: str, name: str) -> str | None:
     if not match:
         return None
     return (match.group(1) if match.group(1) is not None else match.group(2)).replace(r'\"', '"').replace(r'\\', '\\')
+
+def parse_sockaddr(value: str | None) -> str | None:
+    if not value or not re.fullmatch(r"[0-9A-Fa-f]+", value) or len(value) % 2:
+        return None
+    try:
+        raw = bytes.fromhex(value)
+        if len(raw) < 8:
+            return None
+        family = int.from_bytes(raw[:2], byteorder=sys.byteorder)
+        if family == 2 and len(raw) >= 8:  # AF_INET
+            return str(ipaddress.ip_address(raw[4:8]))
+        if family == 10 and len(raw) >= 24:  # AF_INET6
+            return str(ipaddress.ip_address(raw[8:24]))
+    except (ValueError, OverflowError):
+        return None
+    return None
+
 
 def parse_event(block: str, hostname: str, sensor_id: str) -> dict[str, Any] | None:
     lines = [line.strip() for line in block.splitlines() if line.strip()]
@@ -95,6 +113,11 @@ def parse_event(block: str, hostname: str, sensor_id: str) -> dict[str, Any] | N
         path_value = field_value(path_line, "name") if path_line else None
         if path_value and path_value not in {"(null)", "?"}:
             details["file_path"] = path_value[:1024]
+    if key == "hunterai_net":
+        sockaddr_line = next((line for line in lines if "type=SOCKADDR " in line), "")
+        remote_ip = parse_sockaddr(field_value(sockaddr_line, "saddr")) if sockaddr_line else None
+        if remote_ip:
+            details["remote_ip"] = remote_ip
 
     return {
         "sensor_id": sensor_id,

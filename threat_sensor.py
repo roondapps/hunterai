@@ -2,7 +2,9 @@
 from __future__ import annotations
 import hashlib
 import json
+import ipaddress
 import re
+import statistics
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from database import get_connection
@@ -102,6 +104,44 @@ def _correlate_event(conn, event, event_id):
     alerts = []
     event_time = _timestamp(event["event_time"])
     host = event["hostname"]
+
+    if event["event_type"] == "network_connection":
+        remote_ip = event["details"].get("remote_ip")
+        if remote_ip:
+            try:
+                destination = ipaddress.ip_address(remote_ip)
+            except ValueError:
+                destination = None
+            if destination is not None and destination.is_global:
+                since_beacon = (event_time - timedelta(minutes=15)).isoformat()
+                rows = conn.execute(
+                    "SELECT id,event_time,details_json FROM sensor_events WHERE hostname=? "
+                    "AND event_type='network_connection' AND event_time BETWEEN ? AND ? "
+                    "ORDER BY event_time DESC LIMIT 500",
+                    (host, since_beacon, event["event_time"]),
+                ).fetchall()
+                matching = []
+                for row in rows:
+                    try:
+                        row_details = json.loads(row["details_json"] or "{}")
+                        if row_details.get("remote_ip") == remote_ip:
+                            matching.append((row["id"], _timestamp(row["event_time"])))
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        continue
+                matching.sort(key=lambda item: item[1])
+                if len(matching) >= 6:
+                    intervals = [(matching[i][1] - matching[i - 1][1]).total_seconds() for i in range(1, len(matching))]
+                    average = statistics.mean(intervals) if intervals else 0
+                    deviation = statistics.pstdev(intervals) if len(intervals) > 1 else 999
+                    coefficient = deviation / average if average > 0 else 999
+                    median_interval = statistics.median(intervals) if intervals else 0
+                    if 30 <= median_interval <= 300 and coefficient <= 0.20:
+                        alerts.append(_incident(
+                            conn, event, event_id, "PERIODIC_PUBLIC_NETWORK_CONNECTION",
+                            "Pola koneksi periodik ke IP publik", "medium", 0.68,
+                            f"Terlihat {len(matching)} koneksi ke IP publik {remote_ip} dengan interval relatif teratur dalam 15 menit. Beaconing adalah salah satu kemungkinan; layanan normal juga dapat berkomunikasi secara periodik.",
+                            related_event_ids=[item[0] for item in matching],
+                        ))
 
     if event["event_type"] == "network_connection" and event["process_id"] is not None:
         since = (event_time - timedelta(seconds=120)).isoformat()
