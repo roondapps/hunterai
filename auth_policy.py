@@ -32,6 +32,10 @@ def required_permission(method: str, path: str) -> str | None:
     if path == "/api/v1/audit-logs" and method == "GET":
         return "audit.read"
 
+    if path in {"/api/v1/sensors/enroll", "/api/v1/sensors/credentials"} and method in {"POST", "GET"}:
+        return "users.manage"
+    if re.fullmatch(r"/api/v1/sensors/[A-Za-z0-9_.:-]{1,128}/credential", path) and method == "DELETE":
+        return "users.manage"
     if path == "/api/v1/sensors/events" and method == "POST":
         return "sensors.write"
     if path in {"/api/v1/sensors/events", "/api/v1/sensors/incidents", "/api/v1/sensors/summary"} and method == "GET":

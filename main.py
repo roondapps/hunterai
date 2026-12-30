@@ -31,6 +31,7 @@ from osv_vulnerability_lookup import lookup_osv_vulnerabilities
 from web_security_analyzer import analyze_response_headers
 from risk_prioritization import summarize_findings
 from threat_sensor import (SensorError, ingest_sensor_event, list_sensor_events, list_threat_incidents, sensor_summary)
+from sensor_auth import (SensorCredentialError, create_sensor_credential, authenticate_sensor_token, revoke_sensor_credential, list_sensor_credentials)
 
 # Load the shared API token before middleware evaluates the first request.
 load_dotenv(Path(__file__).parent / ".env", override=True)
@@ -106,6 +107,15 @@ class APIAccessMiddleware(BaseHTTPMiddleware):
                 content={"detail": "Initialize the first administrator with bootstrap_admin.py before using account endpoints"},
             )
 
+        if path == "/api/v1/sensors/events" and request.method == "POST":
+            sensor_token = request.headers.get("x-hunterai-sensor-token", "")
+            if sensor_token:
+                sensor = authenticate_sensor_token(sensor_token)
+                if sensor is None:
+                    return JSONResponse(status_code=401, content={"detail": "Invalid or revoked sensor credential"}, headers={"WWW-Authenticate": "Bearer"})
+                request.state.sensor = sensor
+                return await call_next(request)
+
         if user_count > 0 and path != "/api/v1/auth/login":
             user = resolve_session(bearer)
             if user is None:
@@ -168,6 +178,12 @@ class SensorEventInput(BaseModel):
     details: dict = Field(default_factory=dict)
 
 
+class SensorEnrollmentInput(BaseModel):
+    sensor_id: str = Field(min_length=1, max_length=128)
+    platform: Literal["windows", "linux", "android", "macos"]
+    hostname: str = Field(min_length=1, max_length=128)
+
+
 class AgentTaskInput(BaseModel):
     program_id: int = Field(gt=0)
     task_type: str = Field(min_length=1, max_length=80)
@@ -193,13 +209,43 @@ class EvidenceInput(BaseModel):
     content: str = Field(min_length=1, max_length=20000)
 
 
-@app.post("/api/v1/sensors/events", status_code=202)
-def ingest_sensor_event_route(data: SensorEventInput, request: Request):
+@app.post("/api/v1/sensors/enroll", status_code=201)
+def enroll_sensor_route(data: SensorEnrollmentInput, request: Request):
     actor = getattr(request.state, "user", None)
     if not actor:
-        raise HTTPException(401, detail="A valid user session is required for sensor ingestion")
+        raise HTTPException(401, detail="Administrator session required")
     try:
-        return ingest_sensor_event(data.model_dump(), actor["username"])
+        return create_sensor_credential(data.sensor_id, data.hostname, data.platform, actor["username"])
+    except SensorCredentialError as exc:
+        raise HTTPException(409, detail=str(exc))
+
+
+@app.get("/api/v1/sensors/credentials")
+def get_sensor_credentials():
+    return {"credentials": list_sensor_credentials()}
+
+
+@app.delete("/api/v1/sensors/{sensor_id}/credential")
+def delete_sensor_credential(sensor_id: str, request: Request):
+    if not revoke_sensor_credential(sensor_id, request.state.user["username"]):
+        raise HTTPException(404, detail="Active sensor credential not found")
+    return {"sensor_id": sensor_id, "revoked": True}
+
+
+@app.post("/api/v1/sensors/events", status_code=202)
+def ingest_sensor_event_route(data: SensorEventInput, request: Request):
+    sensor = getattr(request.state, "sensor", None)
+    user = getattr(request.state, "user", None)
+    if sensor:
+        if (data.sensor_id, data.platform, data.hostname) != (sensor["sensor_id"], sensor["platform"], sensor["hostname"]):
+            raise HTTPException(403, detail="Event identity does not match the enrolled sensor")
+        actor = "sensor:" + sensor["sensor_id"]
+    elif user and permission_allowed(user["role"], "POST", "/api/v1/sensors/events"):
+        actor = user["username"]
+    else:
+        raise HTTPException(401, detail="A valid user session or enrolled sensor credential is required")
+    try:
+        return ingest_sensor_event(data.model_dump(), actor)
     except SensorError as exc:
         raise HTTPException(422, detail=str(exc))
 
