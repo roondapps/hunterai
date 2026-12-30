@@ -541,7 +541,7 @@ def get_apk_analysis_report(report_id: int):
 
 
 @app.post("/api/v1/code/analyze")
-async def analyze_source_code_archive(program_id: int, request: Request):
+async def analyze_source_code_archive(program_id: int, request: Request, lookup_osv: bool = False):
     if getattr(request.state, "user", None) is None:
         raise HTTPException(401, detail="A valid user session is required for source code analysis")
     if program_id <= 0:
@@ -574,6 +574,9 @@ async def analyze_source_code_archive(program_id: int, request: Request):
         report = analyze_source_archive(b"".join(chunks), filename)
     except SourceAnalysisError as exc:
         raise HTTPException(422, detail=str(exc))
+    if lookup_osv:
+        # Only exact package URLs/versions from the dependency SBOM are sent; source bytes are never transmitted.
+        report["osv_lookup"] = await asyncio.to_thread(lookup_osv_vulnerabilities, report["sbom"])
     report["program_id"] = program_id
     report["human_verification_required"] = True
     report_json = json.dumps(report, sort_keys=True, separators=(",", ":"))
@@ -589,7 +592,9 @@ async def analyze_source_code_archive(program_id: int, request: Request):
             "INSERT INTO audit_logs(actor,action,details) VALUES(?,?,?)",
             (request.state.user["username"], "source.static_analysis.completed",
              json.dumps({"analysis_id": analysis_id, "program_id": program_id, "sha256": report["sha256"],
-                         "finding_count": report["summary"]["finding_count"], "analysis_mode": "static_only"}, sort_keys=True)),
+                         "finding_count": report["summary"]["finding_count"], "analysis_mode": "static_only",
+                         "osv_lookup_requested": lookup_osv,
+                         "osv_lookup_status": report.get("osv_lookup", {}).get("status") if lookup_osv else "not_requested"}, sort_keys=True)),
         )
         conn.commit()
     report["analysis_id"] = analysis_id
