@@ -434,3 +434,10 @@ The ingestion contract intentionally excludes file contents, credentials, and ar
 HunterAI now includes a Windows PowerShell collector for selected Sysmon and Windows Security Event Log metadata. Per-endpoint credentials are enrolled by an administrator, stored server-side as SHA-256 hashes, and can be revoked or re-enrolled. The collector uses HTTPS, a DPAPI-protected per-user configuration, bounded Event Log batches, and local record-ID checkpoints. It does not transmit command lines, raw event XML, credentials, or file contents and does not automatically remediate endpoints.
 
 See [Windows Endpoint Sensor setup](sensors/windows/README.md) for enrollment, Sysmon configuration, account permissions, and Task Scheduler instructions. Sysmon event coverage depends on the endpoint's installed version and configuration; notably, network connection event 3 is disabled by default and must be explicitly enabled if desired. The collector is not full EDR coverage and does not inspect every file write or kernel event.
+
+
+## Linux Endpoint Sensor (Phase 36)
+
+HunterAI includes a Linux auditd collector that consumes completed audit events with `ausearch --checkpoint`, maintains a root-only local delivery spool, and forwards selected metadata over HTTPS. The supplied audit rules cover interactive user process execution and network connections plus changes to identity, security configuration, and backup paths. This is intentionally scoped telemetry, not complete Linux EDR coverage.
+
+See [Linux Endpoint Sensor setup](sensors/linux/README.md). Review audit rules and expected event volume before enabling them on production systems.

@@ -1,0 +1,19 @@
+# HunterAI Linux audit telemetry rules.
+# Review these rules against local policy and expected event volume before loading.
+# The execve/connect rules are limited to interactive login sessions (auid >= 1000).
+
+-a always,exit -F arch=b64 -S execve -F auid>=1000 -F auid!=4294967295 -k hunterai_exec
+-a always,exit -F arch=b64 -S connect -F auid>=1000 -F auid!=4294967295 -k hunterai_net
+
+-w /etc/passwd -p wa -k hunterai_identity
+-w /etc/shadow -p wa -k hunterai_identity
+-w /etc/group -p wa -k hunterai_identity
+-w /etc/gshadow -p wa -k hunterai_identity
+
+-w /etc/ssh/sshd_config -p wa -k hunterai_security
+-w /etc/sudoers -p wa -k hunterai_security
+-w /etc/sudoers.d/ -p wa -k hunterai_security
+-w /etc/audit/rules.d/ -p wa -k hunterai_security
+-w /etc/audit/auditd.conf -p wa -k hunterai_security
+
+-w /var/backups/ -p wa -k hunterai_backup

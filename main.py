@@ -171,7 +171,7 @@ class SensorEventInput(BaseModel):
     sensor_id: str = Field(min_length=1, max_length=128)
     platform: Literal["windows", "linux", "android", "macos", "unknown"] = "unknown"
     hostname: str = Field(min_length=1, max_length=128)
-    event_type: Literal["process_start", "file_change", "network_connection", "security_control_change", "backup_change"]
+    event_type: Literal["process_start", "file_change", "network_connection", "security_control_change", "backup_change", "identity_change"]
     event_time: str = Field(min_length=20, max_length=40)
     process_name: str | None = Field(default=None, max_length=255)
     process_id: int | None = Field(default=None, ge=0)
