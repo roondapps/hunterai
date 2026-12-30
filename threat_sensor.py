@@ -73,7 +73,8 @@ def normalize_event(payload: dict[str, Any]) -> dict[str, Any]:
     normalized["fingerprint"] = hashlib.sha256(canonical.encode()).hexdigest()
     return normalized
 
-def _incident(conn, event, event_id, rule_id, title, severity, confidence, summary):
+def _incident(conn, event, event_id, rule_id, title, severity, confidence, summary, related_event_ids=None):
+    related = list(dict.fromkeys([event_id] + list(related_event_ids or [])))[-100:]
     row = conn.execute(
         "SELECT id, related_event_ids FROM threat_incidents WHERE hostname=? AND rule_id=? AND status='open' ORDER BY id DESC LIMIT 1",
         (event["hostname"], rule_id),
@@ -81,20 +82,100 @@ def _incident(conn, event, event_id, rule_id, title, severity, confidence, summa
     if row:
         incident_id = row["id"]
         ids = json.loads(row["related_event_ids"] or "[]")
-        if event_id not in ids:
-            ids = (ids + [event_id])[-100:]
+        ids = list(dict.fromkeys(ids + related))[-100:]
         conn.execute(
-            "UPDATE threat_incidents SET event_count=event_count+1,last_seen=?,confidence=MAX(confidence,?),summary=?,related_event_ids=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
-            (event["event_time"], confidence, summary, json.dumps(ids), incident_id),
+            "UPDATE threat_incidents SET event_count=MAX(event_count,?),last_seen=?,confidence=MAX(confidence,?),summary=?,related_event_ids=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (len(ids), event["event_time"], confidence, summary, json.dumps(ids), incident_id),
         )
     else:
         cur = conn.execute(
-            "INSERT INTO threat_incidents(rule_id,title,severity,confidence,hostname,platform,summary,event_count,status,first_seen,last_seen,related_event_ids) VALUES(?,?,?,?,?,?,?,1,'open',?,?,?)",
+            "INSERT INTO threat_incidents(rule_id,title,severity,confidence,hostname,platform,summary,event_count,status,first_seen,last_seen,related_event_ids) VALUES(?,?,?,?,?,?,?,?,'open',?,?,?)",
             (rule_id, title, severity, confidence, event["hostname"], event["platform"], summary,
-             event["event_time"], event["event_time"], json.dumps([event_id])),
+             len(related), event["event_time"], event["event_time"], json.dumps(related)),
         )
         incident_id = cur.lastrowid
     return {"id": incident_id, "rule_id": rule_id, "severity": severity, "confidence": confidence, "title": title}
+
+
+def _correlate_event(conn, event, event_id):
+    alerts = []
+    event_time = _timestamp(event["event_time"])
+    host = event["hostname"]
+
+    if event["event_type"] == "network_connection" and event["process_id"] is not None:
+        since = (event_time - timedelta(seconds=120)).isoformat()
+        prior = conn.execute(
+            "SELECT id,process_name FROM sensor_events WHERE hostname=? AND event_type='process_start' "
+            "AND process_id=? AND event_time BETWEEN ? AND ? ORDER BY event_time DESC LIMIT 1",
+            (host, event["process_id"], since, event["event_time"]),
+        ).fetchone()
+        if prior and (not prior["process_name"] or not event["process_name"] or prior["process_name"] == event["process_name"]):
+            alerts.append(_incident(
+                conn, event, event_id, "PROCESS_START_NETWORK_ACTIVITY",
+                "Proses baru melakukan koneksi jaringan", "low", 0.55,
+                "Proses yang baru dimulai kemudian membuat koneksi jaringan dalam 120 detik. Perilaku ini umum pada aplikasi normal; tinjau hanya jika proses atau tujuannya tidak dikenal.",
+                related_event_ids=[prior["id"]],
+            ))
+
+    if event["event_type"] in {"file_change", "backup_change", "security_control_change"}:
+        since = (event_time - timedelta(minutes=5)).isoformat()
+        rows = conn.execute(
+            "SELECT id,event_type FROM sensor_events WHERE hostname=? AND event_time BETWEEN ? AND ? "
+            "AND event_type IN ('file_change','backup_change','security_control_change') ORDER BY event_time DESC LIMIT 200",
+            (host, since, event["event_time"]),
+        ).fetchall()
+        file_ids = [row["id"] for row in rows if row["event_type"] == "file_change"]
+        protective_ids = [row["id"] for row in rows if row["event_type"] in {"backup_change", "security_control_change"}]
+        if len(file_ids) >= 80 and protective_ids:
+            alerts.append(_incident(
+                conn, event, event_id, "RANSOMWARE_MULTI_SIGNAL",
+                "Kombinasi perubahan file dan gangguan kontrol/backup", "critical", 0.94,
+                f"Dalam 5 menit tercatat {len(file_ids)} perubahan file serta perubahan kontrol keamanan atau backup pada host yang sama. Ini sinyal korelasi berisiko tinggi, bukan konfirmasi ransomware.",
+                related_event_ids=file_ids[:80] + protective_ids[:20],
+            ))
+
+    if event["event_type"] in {"identity_change", "security_control_change"}:
+        since = (event_time - timedelta(minutes=10)).isoformat()
+        rows = conn.execute(
+            "SELECT id,event_type FROM sensor_events WHERE hostname=? AND event_time BETWEEN ? AND ? "
+            "AND event_type IN ('identity_change','security_control_change') ORDER BY event_time DESC LIMIT 100",
+            (host, since, event["event_time"]),
+        ).fetchall()
+        kinds = {row["event_type"] for row in rows}
+        if {"identity_change", "security_control_change"}.issubset(kinds):
+            alerts.append(_incident(
+                conn, event, event_id, "IDENTITY_SECURITY_CHANGE_CHAIN",
+                "Perubahan identitas dan kontrol keamanan berdekatan", "high", 0.86,
+                "Perubahan database akun/grup dan konfigurasi keamanan teramati pada host yang sama dalam 10 menit. Pastikan perubahan telah disetujui.",
+                related_event_ids=[row["id"] for row in rows],
+            ))
+    return alerts
+
+
+_ALLOWED_INCIDENT_STATUSES = {"open", "investigating", "contained", "resolved", "false_positive"}
+
+
+def update_threat_incident_status(incident_id: int, status: str, actor: str) -> dict:
+    if status not in _ALLOWED_INCIDENT_STATUSES:
+        raise SensorError("Unsupported incident status")
+    with get_connection() as conn:
+        row = conn.execute("SELECT id,status FROM threat_incidents WHERE id=?", (incident_id,)).fetchone()
+        if row is None:
+            raise SensorError("Incident not found")
+        if row["status"] != status:
+            conn.execute(
+                "UPDATE threat_incidents SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (status, incident_id),
+            )
+            conn.execute(
+                "INSERT INTO audit_logs(actor,action,details) VALUES(?,?,?)",
+                (actor, "sensor.incident_status_changed", f"incident_id={incident_id}; from={row['status']}; to={status}"),
+            )
+        conn.commit()
+        updated = conn.execute("SELECT * FROM threat_incidents WHERE id=?", (incident_id,)).fetchone()
+        result = dict(updated)
+        result["related_event_ids"] = json.loads(result["related_event_ids"] or "[]")
+        return result
 
 def ingest_sensor_event(payload: dict[str, Any], actor: str) -> dict:
     event = normalize_event(payload)
@@ -125,21 +206,22 @@ def ingest_sensor_event(payload: dict[str, Any], actor: str) -> dict:
         elif event["event_type"] == "identity_change":
             alerts.append(_incident(
                 conn, event, event_id, "LINUX_IDENTITY_FILE_CHANGE",
-                "Perubahan file identitas sistem terdeteksi", "high", 0.88,
-                "Sensor melaporkan perubahan pada database akun atau grup sistem. Validasi apakah perubahan dilakukan oleh administrator yang sah.",
+                "Perubahan file identitas sistem terdeteksi", "medium", 0.68,
+                "Sensor melaporkan perubahan pada database akun atau grup sistem. Aktivitas administrasi yang sah juga dapat menghasilkan sinyal ini.",
             ))
         elif event["event_type"] == "backup_change":
             alerts.append(_incident(
                 conn, event, event_id, "BACKUP_TAMPERING_SIGNAL",
-                "Perubahan atau gangguan backup terdeteksi", "critical", 0.90,
-                "Sensor melaporkan perubahan pada mekanisme atau lokasi backup; validasi aktivitas pemeliharaan yang sah.",
+                "Perubahan pada lokasi backup terdeteksi", "high", 0.72,
+                "Sensor melaporkan penulisan atau perubahan atribut di lokasi backup terpantau. Ini dapat merupakan aktivitas backup normal; validasi konteksnya.",
             ))
         elif event["event_type"] == "security_control_change":
             alerts.append(_incident(
                 conn, event, event_id, "SECURITY_CONTROL_CHANGE",
-                "Perubahan kontrol keamanan terdeteksi", "high", 0.86,
-                "Sensor melaporkan perubahan pada kontrol keamanan perangkat.",
+                "Perubahan kontrol keamanan terdeteksi", "medium", 0.70,
+                "Sensor melaporkan perubahan konfigurasi keamanan perangkat. Pastikan perubahan sesuai jadwal dan persetujuan.",
             ))
+        alerts.extend(_correlate_event(conn, event, event_id))
         conn.execute(
             "INSERT INTO audit_logs(actor,action,details) VALUES(?,?,?)",
             (actor, "sensor.event_ingested", f"event_id={event_id}; sensor_id={event['sensor_id']}; platform={event['platform']}; type={event['event_type']}"),
@@ -158,11 +240,11 @@ def list_sensor_events(limit: int = 100) -> list[dict]:
 
 def list_threat_incidents(status: str | None = "open", limit: int = 100) -> list[dict]:
     limit = max(1, min(int(limit), 500))
-    allowed = {None, "open", "investigating", "contained", "resolved", "false_positive"}
+    allowed = {None, "all", "open", "investigating", "contained", "resolved", "false_positive"}
     if status not in allowed:
         raise SensorError("Unsupported incident status")
     with get_connection() as conn:
-        if status is None:
+        if status in {None, "all"}:
             rows = conn.execute("SELECT * FROM threat_incidents ORDER BY last_seen DESC LIMIT ?", (limit,)).fetchall()
         else:
             rows = conn.execute("SELECT * FROM threat_incidents WHERE status=? ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,last_seen DESC LIMIT ?", (status, limit)).fetchall()
