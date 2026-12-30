@@ -217,17 +217,17 @@ def _python_ast_findings(text: str, path: str, findings: list[dict[str, Any]]) -
     _PythonSecurityVisitor(path, findings).visit(tree)
     return True
 
-def _scan_text_file(path: str, data: bytes, findings: list[dict[str, Any]]) -> tuple[bool, str]:
+def _scan_text_file(path: str, data: bytes, findings: list[dict[str, Any]]) -> tuple[bool, str, bool]:
     if b"\x00" in data:
-        return False, "binary"
+        return False, "binary", False
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        return False, "non_utf8"
+        return False, "non_utf8", False
     extension = PurePosixPath(path).suffix.lower()
-    parsed = True
+    ast_parsed = True
     if extension == ".py":
-        parsed = _python_ast_findings(text, path, findings)
+        ast_parsed = _python_ast_findings(text, path, findings)
 
     lines = text.splitlines()
     seen: set[tuple[str, int]] = set()
@@ -255,7 +255,7 @@ def _scan_text_file(path: str, data: bytes, findings: list[dict[str, Any]]) -> t
             "Keep production secrets and private keys out of source repositories. Use protected runtime configuration and rotate any confirmed exposed credential.",
             path, 1, "sensitive file extension",
         ))
-    return parsed, extension
+    return True, extension, ast_parsed
 
 def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict[str, Any]:
     if not isinstance(payload, bytes) or not payload:
@@ -268,6 +268,7 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
     findings: list[dict[str, Any]] = []
     scanned_files = 0
     skipped_files = 0
+    python_ast_parse_errors = 0
     total_uncompressed = 0
     languages: Counter[str] = Counter()
     names: list[str] = []
@@ -301,11 +302,13 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
                 data = archive.read(info)
             except (RuntimeError, zipfile.BadZipFile, OSError, EOFError, NotImplementedError) as exc:
                 raise SourceAnalysisError("A source archive entry could not be read") from exc
-            parsed, extension = _scan_text_file(path, data, findings)
-            if not parsed:
+            readable, extension, ast_parsed = _scan_text_file(path, data, findings)
+            if not readable:
                 skipped_files += 1
                 continue
             scanned_files += 1
+            if extension == ".py" and not ast_parsed:
+                python_ast_parse_errors += 1
             names.append(path)
             language = {
                 ".py": "Python", ".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript",
@@ -328,6 +331,7 @@ def analyze_source_archive(payload: bytes, filename: str = "source.zip") -> dict
         "size_bytes": len(payload),
         "files_scanned": scanned_files,
         "files_skipped": skipped_files,
+        "python_ast_parse_errors": python_ast_parse_errors,
         "languages": dict(sorted(languages.items())),
         "summary": {
             "finding_count": len(findings),
