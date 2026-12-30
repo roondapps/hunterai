@@ -8,12 +8,32 @@ $ErrorActionPreference = "Stop"
 $BaseUrl = $env:HUNTERAI_BASE_URL
 $ApiToken = $env:HUNTERAI_API_TOKEN
 $SensorToken = $env:HUNTERAI_SENSOR_TOKEN
-$StatePath = if ($env:HUNTERAI_SENSOR_STATE) { $env:HUNTERAI_SENSOR_STATE } else { Join-Path $env:ProgramData "HunterAI\windows-sensor-state.json" }
+$SensorId = $env:HUNTERAI_SENSOR_ID
+$StatePath = if ($env:HUNTERAI_SENSOR_STATE) { $env:HUNTERAI_SENSOR_STATE } else { Join-Path $env:LOCALAPPDATA "HunterAI\windows-sensor-state.json" }
+$ConfigPath = Join-Path $env:LOCALAPPDATA "HunterAI\windows-sensor-config.json"
 $PollSeconds = 15
 $MaxEventsPerChannel = 500
 
-if ([string]::IsNullOrWhiteSpace($BaseUrl) -or [string]::IsNullOrWhiteSpace($ApiToken) -or [string]::IsNullOrWhiteSpace($SensorToken)) {
-    throw "Set HUNTERAI_BASE_URL, HUNTERAI_API_TOKEN, and HUNTERAI_SENSOR_TOKEN before starting the collector."
+function Convert-SecureStringToPlainText([Security.SecureString]$Value) {
+    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Value)
+    try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
+}
+
+if (([string]::IsNullOrWhiteSpace($BaseUrl) -or [string]::IsNullOrWhiteSpace($ApiToken) -or [string]::IsNullOrWhiteSpace($SensorToken) -or [string]::IsNullOrWhiteSpace($SensorId)) -and (Test-Path -LiteralPath $ConfigPath)) {
+    $config = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
+    if ([string]::IsNullOrWhiteSpace($BaseUrl)) { $BaseUrl = [string]$config.base_url }
+    if ([string]::IsNullOrWhiteSpace($SensorId)) { $SensorId = [string]$config.sensor_id }
+    if ([string]::IsNullOrWhiteSpace($ApiToken) -and $config.api_token_dpapi) {
+        $ApiToken = Convert-SecureStringToPlainText (ConvertTo-SecureString ([string]$config.api_token_dpapi))
+    }
+    if ([string]::IsNullOrWhiteSpace($SensorToken) -and $config.sensor_token_dpapi) {
+        $SensorToken = Convert-SecureStringToPlainText (ConvertTo-SecureString ([string]$config.sensor_token_dpapi))
+    }
+}
+
+if ([string]::IsNullOrWhiteSpace($BaseUrl) -or [string]::IsNullOrWhiteSpace($ApiToken) -or [string]::IsNullOrWhiteSpace($SensorToken) -or [string]::IsNullOrWhiteSpace($SensorId)) {
+    throw "Configure the sensor with Configure-HunterAI-WindowsSensor.ps1 or set all HUNTERAI_* environment variables."
 }
 
 $BaseUri = [Uri]$BaseUrl
@@ -146,9 +166,7 @@ function Send-Event([hashtable]$Payload) {
     Invoke-RestMethod -Method Post -Uri "$BaseUrl/api/v1/sensors/events" -Headers $headers -ContentType "application/json" -Body $json -TimeoutSec 20 | Out-Null
 }
 
-if ([string]::IsNullOrWhiteSpace($env:HUNTERAI_SENSOR_ID)) {
-    throw "Set HUNTERAI_SENSOR_ID to the sensor_id returned during enrollment."
-}
+$env:HUNTERAI_SENSOR_ID = $SensorId
 
 $state = Load-State
 # First run establishes a current checkpoint and deliberately does not upload historical logs.
