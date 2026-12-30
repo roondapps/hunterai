@@ -258,8 +258,8 @@ def promote_report_signal(
         title = _text(str(signal.get("title") or signal.get("rule_id") or "Static security signal"), "Title", 200)
         description = _text(str(signal.get("description") or "Static analysis signal requires human review."), "Description")
         remediation = str(signal.get("remediation") or "Review the code and apply an appropriate fix.")[:5000]
-        description += "\\n\\nRecommended remediation: " + remediation
-        description += "\\n\\nOrigin: HunterAI " + source_type.upper() + " static analysis report #" + str(report_id) + ". This signal is unverified and must not be treated as a confirmed vulnerability without human validation."
+        description += "\n\nRecommended remediation: " + remediation
+        description += "\n\nOrigin: HunterAI " + source_type.upper() + " static analysis report #" + str(report_id) + ". This signal is unverified and must not be treated as a confirmed vulnerability without human validation."
         severity = str(signal.get("severity") or "unverified").lower()
         if severity not in SEVERITIES:
             severity = "unverified"
