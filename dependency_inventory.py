@@ -196,7 +196,9 @@ def _go_mod(path: str, text: str) -> list[dict[str, Any]]:
     for line in text.splitlines():
         line = line.split("//", 1)[0].strip().strip("()")
         parts = line.split()
-        if len(parts) >= 2 and not parts[0] in {"module", "go", "toolchain", "require", "replace", "exclude", "retract"}:
+        if parts and parts[0] == "require":
+            parts = parts[1:]
+        if len(parts) >= 2 and parts[0] not in {"module", "go", "toolchain", "replace", "exclude", "retract"}:
             item = _component("Go", parts[0], parts[1], path)
             if item:
                 result.append(item)
