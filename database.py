@@ -124,6 +124,10 @@ def initialize_database():
             )
         """)
 
+        evidence_columns = {row["name"] for row in conn.execute("PRAGMA table_info(evidence)").fetchall()}
+        if "content_sha256" not in evidence_columns:
+            conn.execute("ALTER TABLE evidence ADD COLUMN content_sha256 TEXT")
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS finding_sources (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
