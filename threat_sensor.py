@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from database import get_connection
 
-_ALLOWED_TYPES = {"process_start", "file_change", "network_connection", "security_control_change", "backup_change"}
+_ALLOWED_TYPES = {"process_start", "file_change", "network_connection", "security_control_change", "backup_change", "identity_change"}
 _ALLOWED_PLATFORMS = {"windows", "linux", "android", "macos", "unknown"}
 _IDENT = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 
@@ -122,6 +122,12 @@ def ingest_sensor_event(payload: dict[str, Any], actor: str) -> dict:
                     "Lonjakan perubahan file tidak normal", "high", 0.82,
                     f"{count} perubahan file dalam 60 detik. Ini sinyal perilaku, bukan konfirmasi ransomware.",
                 ))
+        elif event["event_type"] == "identity_change":
+            alerts.append(_incident(
+                conn, event, event_id, "LINUX_IDENTITY_FILE_CHANGE",
+                "Perubahan file identitas sistem terdeteksi", "high", 0.88,
+                "Sensor melaporkan perubahan pada database akun atau grup sistem. Validasi apakah perubahan dilakukan oleh administrator yang sah.",
+            ))
         elif event["event_type"] == "backup_change":
             alerts.append(_incident(
                 conn, event, event_id, "BACKUP_TAMPERING_SIGNAL",
