@@ -100,7 +100,7 @@ function sensors(){return pageHead('Advanced Threat Sensors','Data telemetry nya
 '<div class="grid cols">'+panel('Insiden ancaman','<div id="sensor-incidents">Memuat insiden…</div>')+panel('Event sensor terbaru','<div id="sensor-events">Memuat event…</div>')+'</div>'+
 panel('Aturan deteksi aktif','<div class="item"><b>RANSOMWARE_FILE_CHANGE_BURST</b><div class="item-meta">80 perubahan file dalam 60 detik pada host yang sama · Risiko tinggi · sinyal perilaku, bukan konfirmasi ransomware.</div></div><div class="item"><b>BACKUP_TAMPERING_SIGNAL</b><div class="item-meta">Perubahan backup dilaporkan sensor · Risiko kritis · perlu validasi operator.</div></div><div class="item"><b>SECURITY_CONTROL_CHANGE</b><div class="item-meta">Perubahan kontrol keamanan · Risiko tinggi.</div></div>')}
 function audit(){return pageHead('Audit Log','Riwayat aktivitas yang dicatat backend untuk keperluan penelusuran.')+'<div class="panel" id="audit-list">Memuat audit log…</div>'}
-async async function loadSensorDashboard(){
+async function loadSensorDashboard(){
  const status=$('sensor-status');if(status)status.textContent='Memuat data sensor…';
  try{
   const [summary,incidents,events]=await Promise.all([api('/sensors/summary'),api('/sensors/incidents?status=open&limit=100'),api('/sensors/events?limit=100')]);
