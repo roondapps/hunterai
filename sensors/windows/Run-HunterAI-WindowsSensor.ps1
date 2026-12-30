@@ -70,8 +70,12 @@ function Load-State {
     if (Test-Path -LiteralPath $StatePath) {
         try {
             $raw = Get-Content -LiteralPath $StatePath -Raw
-            $parsed = ConvertFrom-Json -InputObject $raw -AsHashtable
-            if ($parsed -is [hashtable]) { return $parsed }
+            $parsed = ConvertFrom-Json -InputObject $raw
+            $result = @{}
+            foreach ($property in $parsed.PSObject.Properties) {
+                $result[$property.Name] = [long]$property.Value
+            }
+            return $result
         } catch {
             throw "Sensor checkpoint file is invalid. Preserve it for review; do not reset it silently."
         }
