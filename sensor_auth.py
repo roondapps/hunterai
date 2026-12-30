@@ -25,15 +25,21 @@ def create_sensor_credential(sensor_id: str, hostname: str, platform: str, actor
     token = secrets.token_urlsafe(48)
     digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
     with get_connection() as conn:
-        try:
+        existing = conn.execute(
+            "SELECT revoked_at FROM sensor_credentials WHERE sensor_id=?", (sensor_id,)
+        ).fetchone()
+        if existing and existing["revoked_at"] is None:
+            raise SensorCredentialError("sensor_id already has an active credential")
+        if existing:
+            conn.execute(
+                "UPDATE sensor_credentials SET platform=?,hostname=?,token_hash=?,created_by=?,created_at=CURRENT_TIMESTAMP,last_seen_at=NULL,revoked_at=NULL WHERE sensor_id=?",
+                (platform, hostname, digest, actor, sensor_id),
+            )
+        else:
             conn.execute(
                 "INSERT INTO sensor_credentials(sensor_id,platform,hostname,token_hash,created_by) VALUES(?,?,?,?,?)",
                 (sensor_id, platform, hostname, digest, actor),
             )
-        except Exception as exc:
-            if "UNIQUE" in str(exc).upper():
-                raise SensorCredentialError("sensor_id already exists; revoke its credential before re-enrollment") from exc
-            raise
         conn.execute(
             "INSERT INTO audit_logs(actor,action,details) VALUES(?,?,?)",
             (actor, "sensor.credential_created", f"sensor_id={sensor_id}; platform={platform}; hostname={hostname}"),
