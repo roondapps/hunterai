@@ -54,6 +54,8 @@ def normalize_event(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(details, dict):
         raise SensorError("details must be an object")
     allowed = {"file_extension", "file_path", "process_path", "parent_process", "remote_domain", "remote_ip", "sha256"}
+    if not set(details).issubset(allowed):
+        raise SensorError("details contains unsupported fields")
     clean = {}
     for key in allowed:
         if key in details:
