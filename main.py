@@ -809,6 +809,16 @@ def perform_scan(program_id: int, scan_job_id: int):
                         conn.commit()
                         continue
 
+                    if result.returncode != 0:
+                        detail = (result.stderr or result.stdout or "scanner exited with a non-zero status").strip()[:500]
+                        add_log(f"[X] Reflection assessment mengembalikan kode {result.returncode} untuk {target_url}.")
+                        conn.execute(
+                            "UPDATE scan_target_results SET status = 'failed', summary = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?",
+                            (f"Reflection assessment gagal (exit {result.returncode}): {detail}", target_result_id),
+                        )
+                        conn.commit()
+                        continue
+
                     for line in result.stdout.splitlines():
                         if "[VULN]" not in line:
                             continue
