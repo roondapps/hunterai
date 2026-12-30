@@ -68,6 +68,8 @@ def test_evidence_and_report_are_persisted(db):
     report = fm.create_report(item["id"])
     assert report["status"] == "draft"
     assert "GET /safe-test" in report["content"]
+    assert "SHA-256:" in report["content"]
+    assert "Integrity: verified" in report["content"]
     assert db.execute("SELECT COUNT(*) FROM reports").fetchone()[0] == 1
 
 
