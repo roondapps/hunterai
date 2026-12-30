@@ -125,6 +125,23 @@ def initialize_database():
         """)
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS finding_sources (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                finding_id INTEGER NOT NULL,
+                program_id INTEGER NOT NULL,
+                source_type TEXT NOT NULL CHECK(source_type IN ('apk', 'code')),
+                source_report_id INTEGER NOT NULL,
+                item_index INTEGER NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(source_type, source_report_id, item_index),
+                FOREIGN KEY(finding_id) REFERENCES findings(id) ON DELETE CASCADE,
+                FOREIGN KEY(program_id) REFERENCES programs(id) ON DELETE CASCADE
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_finding_sources_program ON finding_sources(program_id, source_type, source_report_id)")
+
+
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS ai_conversations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 program_id INTEGER,

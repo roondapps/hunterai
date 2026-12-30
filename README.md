@@ -466,3 +466,8 @@ HunterAI now accepts bounded ZIP source archives from authorized programs and pe
 ## Dependency Intelligence (Phase 41)
 
 Source Code Audit now extracts exact, version-pinned dependency components from common Python, npm, Maven, Go, Rust, RubyGems, Composer, and Gradle manifests/lockfiles. OSV.dev lookup is opt-in and sends only versioned package URLs, not source code or archives. Full advisory details are fetched under bounded limits. See [Dependency Intelligence](docs/DEPENDENCY_INTELLIGENCE.md).
+
+
+## Finding Evidence Workflow (Phase 42)
+
+Analysts can promote an individual APK or source-code static signal into the central Findings register. Promotion is idempotent, preserves report provenance and SHA-256 evidence metadata, and always creates an unverified finding. Human review is required before any signal can be marked confirmed. See [Finding Evidence Workflow](docs/FINDING_EVIDENCE_WORKFLOW.md).

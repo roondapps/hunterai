@@ -50,7 +50,7 @@ from asset_inventory import AssetInventoryError, add_asset, list_assets, delete_
 from finding_management import (
     FindingManagementError, create_finding, list_findings,
     update_verification, add_evidence, list_evidence, create_report,
-    delete_finding as delete_managed_finding,
+    delete_finding as delete_managed_finding, promote_report_signal, list_promoted_findings,
 )
 from agent_lifecycle import (
     AgentLifecycleError, create_agent_task, decide_approval,
@@ -537,7 +537,18 @@ def get_apk_analysis_report(report_id: int):
         raise HTTPException(404, detail="APK analysis report not found")
     report = json.loads(row["report_json"])
     report["analysis_id"] = report_id
+    report["promoted_findings"] = list_promoted_findings("apk", report_id)
     return report
+
+
+@app.post("/api/v1/apk/reports/{report_id}/findings/{item_index}/promote")
+def promote_apk_report_finding(report_id: int, item_index: int, request: Request):
+    try:
+        return promote_report_signal("apk", report_id, item_index, request.state.user["username"])
+    except FindingManagementError as exc:
+        message = str(exc)
+        status_code = 404 if "not found" in message.lower() or "out of range" in message.lower() else (403 if "authorization" in message.lower() else 422)
+        raise HTTPException(status_code, detail=message)
 
 
 @app.post("/api/v1/code/analyze")
@@ -626,7 +637,18 @@ def get_source_code_report(report_id: int):
         raise HTTPException(404, detail="Source code report not found")
     report = json.loads(row["report_json"])
     report["analysis_id"] = report_id
+    report["promoted_findings"] = list_promoted_findings("code", report_id)
     return report
+
+
+@app.post("/api/v1/code/reports/{report_id}/findings/{item_index}/promote")
+def promote_source_report_finding(report_id: int, item_index: int, request: Request):
+    try:
+        return promote_report_signal("code", report_id, item_index, request.state.user["username"])
+    except FindingManagementError as exc:
+        message = str(exc)
+        status_code = 404 if "not found" in message.lower() or "out of range" in message.lower() else (403 if "authorization" in message.lower() else 422)
+        raise HTTPException(status_code, detail=message)
 
 
 @app.post("/api/v1/programs")
