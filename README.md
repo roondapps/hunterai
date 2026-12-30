@@ -461,3 +461,8 @@ The dashboard now provides an authorized APK upload workflow, report history, an
 ## Source Code Audit (Phase 40)
 
 HunterAI now accepts bounded ZIP source archives from authorized programs and performs non-executing static analysis. The analyzer uses Python AST checks plus language-aware pattern indicators for dynamic execution, unsafe deserialization, shell execution, SQL construction, TLS bypass, WebView bridges, unsafe HTML insertion, weak crypto, and possible embedded secrets. Reports are persisted for review; the source archive itself is not retained. See [Source Code Audit](docs/SOURCE_CODE_AUDIT.md).
+
+
+## Dependency Intelligence (Phase 41)
+
+Source Code Audit now extracts exact, version-pinned dependency components from common Python, npm, Maven, Go, Rust, RubyGems, Composer, and Gradle manifests/lockfiles. OSV.dev lookup is opt-in and sends only versioned package URLs, not source code or archives. Full advisory details are fetched under bounded limits. See [Dependency Intelligence](docs/DEPENDENCY_INTELLIGENCE.md).
