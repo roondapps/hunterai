@@ -4,7 +4,7 @@ HunterAI Source Code Audit accepts a ZIP archive of source files from a program 
 
 ## Supported file types
 
-Python, JavaScript/TypeScript, Java/Kotlin, Go, Rust, PHP, Ruby, SQL, YAML, JSON, XML, properties, environment files, PEM, and key files.
+Python, JavaScript/TypeScript, Java/Kotlin, Go, Rust, PHP, Ruby, Shell/PowerShell, SQL, YAML, JSON, XML, properties, TOML, INI, common config formats, Terraform/HCL, environment files, PEM, and key files.
 
 The scanner uses Python AST inspection for selected Python call patterns and bounded line-level patterns across supported text files. It reports rule ID, severity, confidence, file, line, a non-secret signal label, explanation, and remediation. It never includes matched credential values or source-code snippets in the report.
 
