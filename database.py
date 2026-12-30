@@ -286,4 +286,20 @@ def initialize_database():
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_threat_incidents_status_severity ON threat_incidents(status, severity)")
 
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS apk_analysis_reports (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                program_id INTEGER NOT NULL,
+                filename TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                finding_count INTEGER NOT NULL DEFAULT 0,
+                report_json TEXT NOT NULL,
+                created_by TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(program_id) REFERENCES programs(id) ON DELETE CASCADE
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_apk_reports_program_created ON apk_analysis_reports(program_id, created_at)")
+
+
         conn.commit()
