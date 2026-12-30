@@ -441,3 +441,8 @@ See [Windows Endpoint Sensor setup](sensors/windows/README.md) for enrollment, S
 HunterAI includes a Linux auditd collector that consumes completed audit events with `ausearch --checkpoint`, maintains a root-only local delivery spool, and forwards selected metadata over HTTPS. The supplied audit rules cover interactive user process execution and network connections plus changes to identity, security configuration, and backup paths. This is intentionally scoped telemetry, not complete Linux EDR coverage.
 
 See [Linux Endpoint Sensor setup](sensors/linux/README.md). Review audit rules and expected event volume before enabling them on production systems.
+
+
+## Threat Correlation and Incident Workflow (Phase 37)
+
+HunterAI now correlates endpoint events into explainable multi-signal incidents, including process-start/network sequences, identity/security configuration chains, and ransomware-like mass file changes combined with backup/security-control changes. The dashboard supports incident status filtering and audited reviewer/admin workflow. Correlation outputs are investigative signals with explicit limitations, not confirmed malware verdicts. See [Threat Correlation](docs/THREAT_CORRELATION.md).
