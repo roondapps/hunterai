@@ -181,7 +181,7 @@ def create_report(finding_id: int, actor: str = "local-operator") -> dict:
             for item in evidences:
                 digest = item.get("content_sha256") or "legacy-unverified"
                 integrity = item["integrity_status"]
-                report += f"### {item['evidence_type']}\n\n- **SHA-256:** {digest}\n- **Integrity:** {integrity}\n\n~~~text\n{item['content']}\n~~~\n\n"
+                report += f"### {item['evidence_type']}\n\n- **SHA-256:** {digest}\n- Integrity: {integrity}\n\n~~~text\n{item['content']}\n~~~\n\n"
         else:
             report += "No evidence has been attached.\n\n"
         report += (
