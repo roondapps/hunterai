@@ -160,14 +160,12 @@ def list_evidence(finding_id: int) -> list[dict]:
 
 def create_report(finding_id: int, actor: str = "local-operator") -> dict:
     actor = _actor(actor)
+    # Reuse the dashboard integrity calculation so reports show the same status.
+    evidences = list_evidence(finding_id)
     with get_connection() as conn:
         finding = conn.execute("SELECT * FROM findings WHERE id = ?", (finding_id,)).fetchone()
         if finding is None:
             raise FindingManagementError("Finding not found")
-        evidences = conn.execute(
-            "SELECT evidence_type, content, content_sha256 FROM evidence WHERE finding_id = ? ORDER BY id ASC",
-            (finding_id,),
-        ).fetchall()
         report = (
             "# Security Finding Report\n\n"
             f"## {finding['title']}\n\n"
@@ -181,9 +179,8 @@ def create_report(finding_id: int, actor: str = "local-operator") -> dict:
         )
         if evidences:
             for item in evidences:
-                digest = item["content_sha256"] or "legacy-unverified"
-                actual = hashlib.sha256((item["content"] or "").encode("utf-8")).hexdigest()
-                integrity = "verified" if item["content_sha256"] and digest == actual else ("mismatch" if item["content_sha256"] else "legacy-unverified")
+                digest = item.get("content_sha256") or "legacy-unverified"
+                integrity = item["integrity_status"]
                 report += f"### {item['evidence_type']}\n\n- **SHA-256:** {digest}\n- **Integrity:** {integrity}\n\n~~~text\n{item['content']}\n~~~\n\n"
         else:
             report += "No evidence has been attached.\n\n"
@@ -200,7 +197,6 @@ def create_report(finding_id: int, actor: str = "local-operator") -> dict:
         _audit(conn, actor, "report.created", {"finding_id": finding_id, "report_id": report_id})
         conn.commit()
     return {"report_id": report_id, "finding_id": finding_id, "status": "draft", "content": report}
-
 
 
 def delete_finding(finding_id: int, actor: str = "local-operator") -> None:
