@@ -98,6 +98,40 @@ def test_rejection_updates_task_and_audit(db):
     assert db.execute("SELECT COUNT(*) FROM audit_logs").fetchone()[0] == 2
 
 
+def test_approval_is_blocked_if_program_authorization_was_revoked(db):
+    task = agent_lifecycle.create_agent_task(1, "passive_recon")
+    db.execute("UPDATE programs SET authorization_confirmed = 0 WHERE id = 1")
+    db.commit()
+
+    with pytest.raises(agent_lifecycle.AgentLifecycleError, match="authorization"):
+        agent_lifecycle.decide_approval(task["approval_id"], "approved", "reviewer")
+
+    assert db.execute("SELECT status FROM approvals").fetchone()[0] == "pending"
+    assert db.execute("SELECT status FROM agent_tasks").fetchone()[0] == "pending_approval"
+
+
+def test_approval_is_blocked_if_program_scope_became_invalid(db):
+    task = agent_lifecycle.create_agent_task(1, "passive_recon")
+    db.execute("UPDATE programs SET in_scope = ? WHERE id = 1", (json.dumps(["bad scope"]),))
+    db.commit()
+
+    with pytest.raises(agent_lifecycle.AgentLifecycleError, match="scope"):
+        agent_lifecycle.decide_approval(task["approval_id"], "approved", "reviewer")
+
+    assert db.execute("SELECT status FROM approvals").fetchone()[0] == "pending"
+
+
+def test_approval_is_blocked_if_task_is_no_longer_pending(db):
+    task = agent_lifecycle.create_agent_task(1, "report_generation")
+    db.execute("UPDATE agent_tasks SET status = 'rejected' WHERE id = ?", (task["task_id"],))
+    db.commit()
+
+    with pytest.raises(agent_lifecycle.AgentLifecycleError, match="already"):
+        agent_lifecycle.decide_approval(task["approval_id"], "approved", "reviewer")
+
+    assert db.execute("SELECT status FROM approvals").fetchone()[0] == "pending"
+
+
 def test_audit_limit_is_bounded(db):
     for _ in range(4):
         agent_lifecycle.create_agent_task(1, "report_generation")
