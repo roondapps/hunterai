@@ -27,30 +27,26 @@ static void check_url(const string& base_url, const string& pinned_ip, const str
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
     if (result == CURLE_OK && !response.limit_exceeded &&
         (status == 200 || status == 301 || status == 403)) {
-        cout << "[" << status << "] " << url << "
-";
+        cout << "[" << status << "] " << url << "\n";
     }
     curl_easy_cleanup(curl);
 }
 
 int main(int argc, char* argv[]) {
     if (argc != 4) {
-        cerr << "Usage: ./fast_fuzzer <authorized_base_url> <validated_public_ipv4> <wordlist.txt>
-";
+        cerr << "Usage: ./fast_fuzzer <authorized_base_url> <validated_public_ipv4> <wordlist.txt>\n";
         return 2;
     }
     const string base_url = argv[1];
     const string pinned_ip = argv[2];
     if (base_url.rfind("http://", 0) != 0 &&
         base_url.rfind("https://", 0) != 0) {
-        cerr << "Only HTTP(S) URLs are accepted.
-";
+        cerr << "Only HTTP(S) URLs are accepted.\n";
         return 2;
     }
     ifstream infile(argv[3]);
     if (!infile) {
-        cerr << "Unable to open wordlist.
-";
+        cerr << "Unable to open wordlist.\n";
         return 2;
     }
 
@@ -61,7 +57,6 @@ int main(int argc, char* argv[]) {
     }
 
     curl_global_init(CURL_GLOBAL_DEFAULT);
-    // A fixed worker batch bounds both target load and process resources.
     vector<thread> workers;
     for (const auto& path : paths) {
         workers.emplace_back(check_url, base_url, pinned_ip, path);
