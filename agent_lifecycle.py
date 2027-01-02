@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from database import get_connection
+from audit_integrity import append_audit_log
 from scope_policy import ScopePolicy
 
 ALLOWED_TASK_TYPES = {
@@ -29,10 +30,7 @@ def _actor(value: str) -> str:
 
 
 def _audit(conn, actor: str, action: str, details: dict) -> None:
-    conn.execute(
-        "INSERT INTO audit_logs (actor, action, details) VALUES (?, ?, ?)",
-        (actor, action, json.dumps(details, ensure_ascii=False, sort_keys=True)),
-    )
+    append_audit_log(conn, actor, action, json.dumps(details, ensure_ascii=False, sort_keys=True))
 
 
 def create_agent_task(program_id: int, task_type: str, actor: str = "local-operator") -> dict:
