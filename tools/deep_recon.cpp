@@ -42,42 +42,36 @@ static void check_path(const string& path) {
     if (interesting && !soft_404) {
         lock_guard<mutex> guard(print_mutex);
         cout << "[FOUND] [" << status << "] GET " << url
-             << " (Size: " << body_len << ")
-";
+             << " (Size: " << body_len << ")\n";
     }
     if (response.limit_exceeded) {
         lock_guard<mutex> guard(print_mutex);
-        cerr << "[INFO] Response exceeded 1 MiB; skipped: " << url << "
-";
+        cerr << "[INFO] Response exceeded 1 MiB; skipped: " << url << "\n";
     }
     curl_easy_cleanup(curl);
 }
 
 int main(int argc, char* argv[]) {
     if (argc != 4) {
-        cerr << "Usage: ./deep_recon <authorized_base_url> <validated_public_ipv4> <wordlist.txt>
-";
+        cerr << "Usage: ./deep_recon <authorized_base_url> <validated_public_ipv4> <wordlist.txt>\n";
         return 2;
     }
     base_url_global = argv[1];
     pinned_ip_global = argv[2];
     if (base_url_global.rfind("http://", 0) != 0 &&
         base_url_global.rfind("https://", 0) != 0) {
-        cerr << "Only HTTP(S) URLs are accepted.
-";
+        cerr << "Only HTTP(S) URLs are accepted.\n";
         return 2;
     }
 
     ifstream infile(argv[3]);
     if (!infile) {
-        cerr << "Unable to open wordlist.
-";
+        cerr << "Unable to open wordlist.\n";
         return 2;
     }
 
     curl_global_init(CURL_GLOBAL_DEFAULT);
-    cout << "[*] Checking soft-404 baseline...
-";
+    cout << "[*] Checking soft-404 baseline...\n";
     {
         CURL* curl = curl_easy_init();
         if (curl) {
@@ -103,10 +97,8 @@ int main(int argc, char* argv[]) {
             paths.push_back(line);
         }
     }
-    cout << "[*] Loaded " << paths.size() << " safe path candidates.
-";
-    cout << "[*] Starting bounded GET-only discovery.
-";
+    cout << "[*] Loaded " << paths.size() << " safe path candidates.\n";
+    cout << "[*] Starting bounded GET-only discovery.\n";
     vector<thread> workers;
     for (const auto& path : paths) {
         workers.emplace_back(check_path, path);
@@ -118,7 +110,6 @@ int main(int argc, char* argv[]) {
     for (auto& worker : workers) worker.join();
 
     curl_global_cleanup();
-    cout << "[*] Deep recon completed. Findings are discovery signals only.
-";
+    cout << "[*] Deep recon completed. Findings are discovery signals only.\n";
     return 0;
 }
