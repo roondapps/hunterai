@@ -10,7 +10,8 @@
 using namespace std;
 
 mutex print_mutex;
-string base_url_global;\nstring pinned_ip_global;
+string base_url_global;
+string pinned_ip_global;
 size_t soft_404_len = 0;
 
 static void check_path(const string& path) {
@@ -21,7 +22,10 @@ static void check_path(const string& path) {
     while (!normalized.empty() && normalized.front() == '/') normalized.erase(0, 1);
     const string url = base_url_global + "/" + normalized;
     hunterai::ResponseBuffer response;
-    if (!hunterai::configure_safe_http(curl, url, pinned_ip_global, &response, 8L)) {\n        curl_easy_cleanup(curl);\n        return;\n    }
+    if (!hunterai::configure_safe_http(curl, url, pinned_ip_global, &response, 8L)) {
+        curl_easy_cleanup(curl);
+        return;
+    }
 
     const CURLcode result = curl_easy_perform(curl);
     long status = 0;
@@ -38,43 +42,51 @@ static void check_path(const string& path) {
     if (interesting && !soft_404) {
         lock_guard<mutex> guard(print_mutex);
         cout << "[FOUND] [" << status << "] GET " << url
-             << " (Size: " << body_len << ")\n";
+             << " (Size: " << body_len << ")
+";
     }
     if (response.limit_exceeded) {
         lock_guard<mutex> guard(print_mutex);
-        cerr << "[INFO] Response exceeded 1 MiB; skipped: " << url << "\n";
+        cerr << "[INFO] Response exceeded 1 MiB; skipped: " << url << "
+";
     }
     curl_easy_cleanup(curl);
 }
 
 int main(int argc, char* argv[]) {
-    if (argc != 3) {
-        cerr << "Usage: ./deep_recon <authorized_base_url> <wordlist.txt>\n";
+    if (argc != 4) {
+        cerr << "Usage: ./deep_recon <authorized_base_url> <validated_public_ipv4> <wordlist.txt>
+";
         return 2;
     }
-    base_url_global = argv[1];\n    pinned_ip_global = argv[2];
+    base_url_global = argv[1];
+    pinned_ip_global = argv[2];
     if (base_url_global.rfind("http://", 0) != 0 &&
         base_url_global.rfind("https://", 0) != 0) {
-        cerr << "Only HTTP(S) URLs are accepted.\n";
+        cerr << "Only HTTP(S) URLs are accepted.
+";
         return 2;
     }
 
     ifstream infile(argv[3]);
     if (!infile) {
-        cerr << "Unable to open wordlist.\n";
+        cerr << "Unable to open wordlist.
+";
         return 2;
     }
 
     curl_global_init(CURL_GLOBAL_DEFAULT);
-    cout << "[*] Checking soft-404 baseline...\n";
+    cout << "[*] Checking soft-404 baseline...
+";
     {
         CURL* curl = curl_easy_init();
         if (curl) {
             const string dummy_url = base_url_global +
                 "/hunterai_missing_path_baseline_739184";
             hunterai::ResponseBuffer response;
-            if (hunterai::configure_safe_http(curl, dummy_url, pinned_ip_global, &response, 8L)) {\n                curl_easy_perform(curl);\n            }
-            curl_easy_perform(curl);
+            if (hunterai::configure_safe_http(curl, dummy_url, pinned_ip_global, &response, 8L)) {
+                curl_easy_perform(curl);
+            }
             soft_404_len = response.body.size();
             curl_easy_cleanup(curl);
         }
@@ -91,8 +103,10 @@ int main(int argc, char* argv[]) {
             paths.push_back(line);
         }
     }
-    cout << "[*] Loaded " << paths.size() << " safe path candidates.\n";
-    cout << "[*] Starting bounded GET-only discovery.\n";
+    cout << "[*] Loaded " << paths.size() << " safe path candidates.
+";
+    cout << "[*] Starting bounded GET-only discovery.
+";
     vector<thread> workers;
     for (const auto& path : paths) {
         workers.emplace_back(check_path, path);
@@ -104,6 +118,7 @@ int main(int argc, char* argv[]) {
     for (auto& worker : workers) worker.join();
 
     curl_global_cleanup();
-    cout << "[*] Deep recon completed. Findings are discovery signals only.\n";
+    cout << "[*] Deep recon completed. Findings are discovery signals only.
+";
     return 0;
 }
