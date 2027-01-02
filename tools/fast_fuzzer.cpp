@@ -7,7 +7,7 @@
 
 using namespace std;
 
-static void check_url(const string& base_url, const string& path) {
+static void check_url(const string& base_url, const string& pinned_ip, const string& path) {
     string safe_path = path;
     while (!safe_path.empty() && safe_path.front() == '/') safe_path.erase(0, 1);
     if (safe_path.size() > 256 || safe_path.find("..") != string::npos ||
@@ -18,7 +18,7 @@ static void check_url(const string& base_url, const string& path) {
     if (!curl) return;
     const string url = base_url + "/" + safe_path;
     hunterai::ResponseBuffer response;
-    hunterai::configure_safe_http(curl, url, &response, 8L);
+    if (!hunterai::configure_safe_http(curl, url, pinned_ip, &response, 8L)) {\n        curl_easy_cleanup(curl);\n        return;\n    }
     const CURLcode result = curl_easy_perform(curl);
     long status = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
@@ -34,13 +34,13 @@ int main(int argc, char* argv[]) {
         cerr << "Usage: ./fast_fuzzer <authorized_base_url> <wordlist.txt>\n";
         return 2;
     }
-    const string base_url = argv[1];
+    const string base_url = argv[1];\n    const string pinned_ip = argv[2];
     if (base_url.rfind("http://", 0) != 0 &&
         base_url.rfind("https://", 0) != 0) {
         cerr << "Only HTTP(S) URLs are accepted.\n";
         return 2;
     }
-    ifstream infile(argv[2]);
+    ifstream infile(argv[3]);
     if (!infile) {
         cerr << "Unable to open wordlist.\n";
         return 2;
@@ -56,7 +56,7 @@ int main(int argc, char* argv[]) {
     // A fixed worker batch bounds both target load and process resources.
     vector<thread> workers;
     for (const auto& path : paths) {
-        workers.emplace_back(check_url, base_url, path);
+        workers.emplace_back(check_url, base_url, pinned_ip, path);
         if (workers.size() >= 10) {
             for (auto& worker : workers) worker.join();
             workers.clear();
