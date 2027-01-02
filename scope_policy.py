@@ -1,6 +1,7 @@
 """Fail-closed scope validation for authorized security research."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from ipaddress import ip_address
 from urllib.parse import urlsplit
@@ -11,6 +12,25 @@ class ScopeEntry:
     host: str
     wildcard: bool = False
     port: int | None = None
+
+
+_DNS_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def _valid_host(host: str) -> bool:
+    """Accept canonical IP literals or syntactically valid DNS hostnames."""
+    if not host or len(host) > 253:
+        return False
+    try:
+        ip_address(host)
+        return True
+    except ValueError:
+        pass
+    labels = host.split(".")
+    return (
+        len(labels) >= 2
+        and all(_DNS_LABEL.fullmatch(label) is not None for label in labels)
+    )
 
 
 def _parse_scope_entry(value: str) -> ScopeEntry | None:
@@ -27,20 +47,20 @@ def _parse_scope_entry(value: str) -> ScopeEntry | None:
             return None
         if parsed.username or parsed.password or not parsed.hostname:
             return None
+        if parsed.hostname.endswith(".."):
+            return None
         host = parsed.hostname.rstrip(".").lower().encode("idna").decode("ascii")
         port = parsed.port
         if port is not None and not (1 <= port <= 65535):
             return None
-        if not host or any(ch.isspace() for ch in host):
+        if not _valid_host(host):
             return None
         try:
             ip_address(host)
             if wildcard:
                 return None
         except ValueError:
-            labels = host.split(".")
-            if len(labels) < 2 or any(not label or len(label) > 63 for label in labels):
-                return None
+            pass
         return ScopeEntry(host=host, wildcard=wildcard, port=port)
     except (UnicodeError, ValueError):
         return None
@@ -88,11 +108,13 @@ class ScopePolicy:
                 return False
             if parsed.username or parsed.password or not parsed.hostname:
                 return False
+            if parsed.hostname.endswith(".."):
+                return False
             host = parsed.hostname.rstrip(".").lower().encode("idna").decode("ascii")
             port = parsed.port
             if port is None:
                 port = 443 if parsed.scheme.lower() == "https" else 80
-            if not (1 <= port <= 65535):
+            if not (1 <= port <= 65535) or not _valid_host(host):
                 return False
         except (UnicodeError, ValueError):
             return False

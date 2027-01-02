@@ -43,6 +43,25 @@ def test_invalid_urls_are_rejected(url):
     assert not ScopePolicy(["example.com"]).is_allowed_url(url)
 
 
+@pytest.mark.parametrize("host", [
+    "-example.com", "example-.com", "example..com",
+    "exa_mple.com", "example.com..", "a" * 64 + ".com",
+])
+def test_malformed_dns_hosts_are_rejected_in_scope_and_targets(host):
+    assert not ScopePolicy([host]).is_allowed_url(f"https://{host}/")
+    assert not ScopePolicy(["example.com"]).is_allowed_url(f"https://{host}/")
+
+
+def test_unicode_hostname_is_normalized_to_idna():
+    policy = ScopePolicy(["bücher.example"])
+    assert policy.is_allowed_url("https://xn--bcher-kva.example/")
+
+
+def test_ip_literal_scope_is_supported():
+    policy = ScopePolicy(["https://192.0.2.10"])
+    assert policy.is_allowed_url("https://192.0.2.10/")
+
+
 def test_invalid_scope_entry_fails_closed():
     policy = ScopePolicy(["example.com", "not a valid scope"])
     assert not policy.is_allowed_url("https://example.com/")

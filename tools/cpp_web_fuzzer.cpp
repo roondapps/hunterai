@@ -6,7 +6,7 @@
 
 using namespace std;
 
-static bool check_reflection(const string& base_url, const string& param) {
+static bool check_reflection(const string& base_url, const string& pinned_ip, const string& param) {
     CURL* curl = curl_easy_init();
     if (!curl) return false;
 
@@ -26,7 +26,10 @@ static bool check_reflection(const string& base_url, const string& param) {
     curl_free(encoded_marker);
 
     hunterai::ResponseBuffer response;
-    hunterai::configure_safe_http(curl, url, &response, 8L);
+    if (!hunterai::configure_safe_http(curl, url, pinned_ip, &response, 8L)) {
+        curl_easy_cleanup(curl);
+        return false;
+    }
     const CURLcode result = curl_easy_perform(curl);
     long status = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
@@ -49,12 +52,13 @@ static bool check_reflection(const string& base_url, const string& param) {
 }
 
 int main(int argc, char* argv[]) {
-    if (argc != 2) {
-        cerr << "Usage: ./cpp_web_fuzzer <authorized_base_url>\n";
+    if (argc != 3) {
+        cerr << "Usage: ./cpp_web_fuzzer <authorized_base_url> <validated_public_ipv4>\n";
         return 2;
     }
 
     const string base_url = argv[1];
+    const string pinned_ip = argv[2];
     if (base_url.rfind("http://", 0) != 0 &&
         base_url.rfind("https://", 0) != 0) {
         cerr << "Only HTTP(S) URLs are accepted.\n";
@@ -64,7 +68,7 @@ int main(int argc, char* argv[]) {
     curl_global_init(CURL_GLOBAL_DEFAULT);
     cout << "[*] Safe reflection review started (inert marker only).\n";
     for (const string& param : vector<string>{"q", "search", "id"}) {
-        check_reflection(base_url, param);
+        check_reflection(base_url, pinned_ip, param);
     }
     curl_global_cleanup();
     cout << "[*] Safe reflection review completed. Signals require human verification.\n";
