@@ -218,6 +218,13 @@ def initialize_database():
             )
         """)
 
+        audit_columns = {row["name"] for row in conn.execute("PRAGMA table_info(audit_logs)").fetchall()}
+        if "integrity_prev_hash" not in audit_columns:
+            conn.execute("ALTER TABLE audit_logs ADD COLUMN integrity_prev_hash TEXT")
+        if "integrity_hash" not in audit_columns:
+            conn.execute("ALTER TABLE audit_logs ADD COLUMN integrity_hash TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_logs_integrity ON audit_logs(integrity_hash)")
+
         # Tabel Scan Logs (Untuk Live Terminal)
         conn.execute("""
             CREATE TABLE IF NOT EXISTS scan_logs (
