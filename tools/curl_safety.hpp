@@ -89,4 +89,27 @@ inline bool configure_safe_http(CURL* curl, const std::string& url,
     return true;
 }
 
+/*
+ * For fixed third-party intelligence endpoints (currently crt.sh only).
+ * Do not use this for an assessed target: target traffic must use the
+ * pinned configure_safe_http overload above.
+ */
+inline void configure_safe_http_external(CURL* curl, const std::string& url,
+                                         ResponseBuffer* response,
+                                         long timeout_seconds = 8) {
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, bounded_write_callback);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, response);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 3L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeout_seconds);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "HunterAI-Authorized-Research/1.0");
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 0L);
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
+    curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
+}
+
 }  // namespace hunterai
