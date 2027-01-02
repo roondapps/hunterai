@@ -18,31 +18,39 @@ static void check_url(const string& base_url, const string& pinned_ip, const str
     if (!curl) return;
     const string url = base_url + "/" + safe_path;
     hunterai::ResponseBuffer response;
-    if (!hunterai::configure_safe_http(curl, url, pinned_ip, &response, 8L)) {\n        curl_easy_cleanup(curl);\n        return;\n    }
+    if (!hunterai::configure_safe_http(curl, url, pinned_ip, &response, 8L)) {
+        curl_easy_cleanup(curl);
+        return;
+    }
     const CURLcode result = curl_easy_perform(curl);
     long status = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
     if (result == CURLE_OK && !response.limit_exceeded &&
         (status == 200 || status == 301 || status == 403)) {
-        cout << "[" << status << "] " << url << "\n";
+        cout << "[" << status << "] " << url << "
+";
     }
     curl_easy_cleanup(curl);
 }
 
 int main(int argc, char* argv[]) {
-    if (argc != 3) {
-        cerr << "Usage: ./fast_fuzzer <authorized_base_url> <wordlist.txt>\n";
+    if (argc != 4) {
+        cerr << "Usage: ./fast_fuzzer <authorized_base_url> <validated_public_ipv4> <wordlist.txt>
+";
         return 2;
     }
-    const string base_url = argv[1];\n    const string pinned_ip = argv[2];
+    const string base_url = argv[1];
+    const string pinned_ip = argv[2];
     if (base_url.rfind("http://", 0) != 0 &&
         base_url.rfind("https://", 0) != 0) {
-        cerr << "Only HTTP(S) URLs are accepted.\n";
+        cerr << "Only HTTP(S) URLs are accepted.
+";
         return 2;
     }
     ifstream infile(argv[3]);
     if (!infile) {
-        cerr << "Unable to open wordlist.\n";
+        cerr << "Unable to open wordlist.
+";
         return 2;
     }
 
