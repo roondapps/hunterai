@@ -12,6 +12,12 @@ constexpr std::size_t kMaxResponseBytes = 1024 * 1024;
 struct ResponseBuffer {
     std::string body;
     bool limit_exceeded = false;
+    curl_slist* resolve_entries = nullptr;
+
+    ~ResponseBuffer() { curl_slist_free_all(resolve_entries); }
+    ResponseBuffer() = default;
+    ResponseBuffer(const ResponseBuffer&) = delete;
+    ResponseBuffer& operator=(const ResponseBuffer&) = delete;
 };
 
 inline std::size_t bounded_write_callback(void* contents, std::size_t size,
@@ -27,9 +33,47 @@ inline std::size_t bounded_write_callback(void* contents, std::size_t size,
     return bytes;
 }
 
-inline void configure_safe_http(CURL* curl, const std::string& url,
-                                ResponseBuffer* response, long timeout_seconds = 8) {
+// Pin libcurl's connection to the IPv4 address validated by the Python worker.
+// The URL hostname remains unchanged, preserving HTTP Host and TLS SNI checks.
+inline bool configure_safe_http(CURL* curl, const std::string& url,
+                                const std::string& pinned_ipv4,
+                                ResponseBuffer* response,
+                                long timeout_seconds = 8) {
+    CURLU* parsed = curl_url();
+    if (!parsed) return false;
+    char* host = nullptr;
+    char* port = nullptr;
+    const CURLUcode parsed_result = curl_url_set(parsed, CURLUPART_URL, url.c_str(), 0);
+    const CURLUcode host_result = parsed_result == CURLUE_OK
+        ? curl_url_get(parsed, CURLUPART_HOST, &host, 0) : CURLUE_BAD_HANDLE;
+    const CURLUcode port_result = parsed_result == CURLUE_OK
+        ? curl_url_get(parsed, CURLUPART_PORT, &port, CURLU_DEFAULT_PORT) : CURLUE_BAD_HANDLE;
+    if (parsed_result != CURLUE_OK || host_result != CURLUE_OK ||
+        port_result != CURLUE_OK || !host || !port || pinned_ipv4.empty()) {
+        curl_free(host);
+        curl_free(port);
+        curl_url_cleanup(parsed);
+        return false;
+    }
+
+    // CURLOPT_RESOLVE uses HOST:PORT:ADDRESS. Bracket IPv6 URL hosts, although
+    // the validated pin supplied by the worker is deliberately IPv4-only.
+    std::string resolve_host(host);
+    if (resolve_host.find(':') != std::string::npos &&
+        !(resolve_host.size() >= 2 && resolve_host.front() == '[' &&
+          resolve_host.back() == ']')) {
+        resolve_host = "[" + resolve_host + "]";
+    }
+    const std::string entry = resolve_host + ":" + port + ":" + pinned_ipv4;
+    curl_slist* updated = curl_slist_append(response->resolve_entries, entry.c_str());
+    curl_free(host);
+    curl_free(port);
+    curl_url_cleanup(parsed);
+    if (!updated) return false;
+    response->resolve_entries = updated;
+
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_RESOLVE, response->resolve_entries);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, bounded_write_callback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, response);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 3L);
@@ -42,6 +86,7 @@ inline void configure_safe_http(CURL* curl, const std::string& url,
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 0L);
     curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
+    return true;
 }
 
 }  // namespace hunterai
