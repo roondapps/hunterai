@@ -99,9 +99,16 @@ def decide_approval(
     actor = _actor(actor)
 
     with get_connection() as conn:
+        # Serialize competing decisions and re-check the program's current
+        # authorization boundary before accepting an approval.
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
-            """SELECT a.id, a.agent_task_id, a.status, t.program_id, t.status AS task_status
-               FROM approvals a JOIN agent_tasks t ON t.id = a.agent_task_id
+            """SELECT a.id, a.agent_task_id, a.status, t.program_id,
+                      t.status AS task_status, p.authorization_confirmed,
+                      p.in_scope, p.out_scope
+               FROM approvals a
+               JOIN agent_tasks t ON t.id = a.agent_task_id
+               JOIN programs p ON p.id = t.program_id
                WHERE a.id = ?""",
             (approval_id,),
         ).fetchone()
@@ -109,16 +116,30 @@ def decide_approval(
             raise AgentLifecycleError("Approval not found")
         if row["status"] != "pending" or row["task_status"] != "pending_approval":
             raise AgentLifecycleError("Approval has already been decided")
+        if not row["authorization_confirmed"]:
+            raise AgentLifecycleError("Program authorization is not confirmed")
 
-        conn.execute(
+        try:
+            in_scope = json.loads(row["in_scope"])
+            out_scope = json.loads(row["out_scope"])
+        except (TypeError, json.JSONDecodeError):
+            raise AgentLifecycleError("Program scope is invalid") from None
+        policy = ScopePolicy.from_lists(in_scope, out_scope)
+        if policy.invalid_entries or not policy.in_scope:
+            raise AgentLifecycleError("Program scope is invalid; approval blocked")
+
+        approval_update = conn.execute(
             "UPDATE approvals SET status = ?, approved_by = ?, "
-            "approved_at = CURRENT_TIMESTAMP WHERE id = ?",
+            "approved_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
             (decision, actor, approval_id),
         )
-        conn.execute(
-            "UPDATE agent_tasks SET status = ? WHERE id = ?",
+        task_update = conn.execute(
+            "UPDATE agent_tasks SET status = ? "
+            "WHERE id = ? AND status = 'pending_approval'",
             (decision, row["agent_task_id"]),
         )
+        if approval_update.rowcount != 1 or task_update.rowcount != 1:
+            raise AgentLifecycleError("Approval has already been decided")
         _audit(conn, actor, "agent_task.approval_decided", {
             "approval_id": approval_id,
             "task_id": row["agent_task_id"],
