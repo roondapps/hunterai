@@ -10,6 +10,7 @@ import secrets
 import time
 
 from database import get_connection
+from audit_integrity import append_audit_log
 
 DEFAULT_SESSION_TTL_SECONDS = 8 * 60 * 60
 MAX_SESSION_TTL_SECONDS = 24 * 60 * 60
@@ -42,10 +43,7 @@ def create_session(user_id: int, ttl_seconds: int = DEFAULT_SESSION_TTL_SECONDS)
             "INSERT INTO user_sessions (user_id, token_hash, expires_at) VALUES (?, ?, ?)",
             (user_id, _token_digest(token), expires_at),
         )
-        conn.execute(
-            "INSERT INTO audit_logs (actor, action, details) VALUES (?, ?, ?)",
-            (str(user_id), "session.created", f"user_id={user_id}; expires_at={expires_at}"),
-        )
+        append_audit_log(conn, str(user_id), "session.created", f"user_id={user_id}; expires_at={expires_at}")
         conn.commit()
     return {"access_token": token, "token_type": "bearer", "expires_at": expires_at}
 
@@ -83,9 +81,6 @@ def revoke_session(token: str | None) -> bool:
                 "SELECT user_id FROM user_sessions WHERE token_hash = ?",
                 (_token_digest(token),),
             ).fetchone()
-            conn.execute(
-                "INSERT INTO audit_logs (actor, action, details) VALUES (?, ?, ?)",
-                (str(row["user_id"]), "session.revoked", f"user_id={row['user_id']}"),
-            )
+            append_audit_log(conn, str(row["user_id"]), "session.revoked", f"user_id={row['user_id']}")
         conn.commit()
         return cursor.rowcount == 1
