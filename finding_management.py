@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 from database import get_connection
+from audit_integrity import append_audit_log
 
 SEVERITIES = {"informational", "low", "medium", "high", "critical", "unverified"}
 VERIFICATION_STATUSES = {"unverified", "needs_review", "confirmed", "false_positive"}
@@ -31,10 +32,7 @@ def _actor(value: str) -> str:
 
 
 def _audit(conn, actor: str, action: str, details: dict) -> None:
-    conn.execute(
-        "INSERT INTO audit_logs (actor, action, details) VALUES (?, ?, ?)",
-        (actor, action, json.dumps(details, ensure_ascii=False, sort_keys=True)),
-    )
+    append_audit_log(conn, actor, action, json.dumps(details, ensure_ascii=False, sort_keys=True))
 
 
 def create_finding(

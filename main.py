@@ -25,6 +25,7 @@ from auth_policy import permission_allowed
 from rbac import RBACError, authenticate_user, create_user, set_user_active
 from login_rate_limit import is_login_blocked, record_login_failure, clear_login_failures
 from security_audit import record_auth_event
+from audit_integrity import append_audit_log
 from operational_status import get_operational_status, OperationalStatusError
 from apk_analyzer import analyze_apk_bytes, APKAnalysisError
 from source_code_analyzer import analyze_source_archive, SourceAnalysisError
@@ -491,21 +492,17 @@ async def analyze_android_apk(program_id: int, request: Request, lookup_osv: boo
             (program_id, report["filename"], report["sha256"], report["summary"]["finding_count"], report_json, request.state.user["username"]),
         )
         analysis_id = cursor.lastrowid
-        conn.execute(
-            "INSERT INTO audit_logs (actor, action, details) VALUES (?, ?, ?)",
-            (
-                request.state.user["username"],
-                "apk.static_analysis.completed",
-                json.dumps({
-                    "analysis_id": analysis_id,
-                    "program_id": program_id,
-                    "sha256": report["sha256"],
-                    "finding_count": report["summary"]["finding_count"],
-                    "analysis_mode": "static_only",
-                    "osv_lookup_requested": lookup_osv,
-                    "osv_lookup_status": report.get("osv_lookup", {}).get("status") if lookup_osv else "not_requested",
-                }, sort_keys=True),
-            ),
+        append_audit_log(
+            conn, request.state.user["username"], "apk.static_analysis.completed",
+            json.dumps({
+                "analysis_id": analysis_id,
+                "program_id": program_id,
+                "sha256": report["sha256"],
+                "finding_count": report["summary"]["finding_count"],
+                "analysis_mode": "static_only",
+                "osv_lookup_requested": lookup_osv,
+                "osv_lookup_status": report.get("osv_lookup", {}).get("status") if lookup_osv else "not_requested",
+            }, sort_keys=True),
         )
         conn.commit()
     report["analysis_id"] = analysis_id
@@ -599,13 +596,12 @@ async def analyze_source_code_archive(program_id: int, request: Request, lookup_
             (program_id, report["filename"], report["sha256"], report["summary"]["finding_count"], report_json, request.state.user["username"]),
         )
         analysis_id = cursor.lastrowid
-        conn.execute(
-            "INSERT INTO audit_logs(actor,action,details) VALUES(?,?,?)",
-            (request.state.user["username"], "source.static_analysis.completed",
-             json.dumps({"analysis_id": analysis_id, "program_id": program_id, "sha256": report["sha256"],
-                         "finding_count": report["summary"]["finding_count"], "analysis_mode": "static_only",
-                         "osv_lookup_requested": lookup_osv,
-                         "osv_lookup_status": report.get("osv_lookup", {}).get("status") if lookup_osv else "not_requested"}, sort_keys=True)),
+        append_audit_log(
+            conn, request.state.user["username"], "source.static_analysis.completed",
+            json.dumps({"analysis_id": analysis_id, "program_id": program_id, "sha256": report["sha256"],
+                        "finding_count": report["summary"]["finding_count"], "analysis_mode": "static_only",
+                        "osv_lookup_requested": lookup_osv,
+                        "osv_lookup_status": report.get("osv_lookup", {}).get("status") if lookup_osv else "not_requested"}, sort_keys=True),
         )
         conn.commit()
     report["analysis_id"] = analysis_id

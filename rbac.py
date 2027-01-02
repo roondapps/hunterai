@@ -8,6 +8,7 @@ import hmac
 import secrets
 
 from database import get_connection
+from audit_integrity import append_audit_log
 
 ROLE_PERMISSIONS = {
     "admin": frozenset({"users.manage", "programs.read", "programs.write", "assets.read", "assets.write", "findings.read", "findings.write", "approvals.read", "approvals.decide", "audit.read", "scans.run", "ai.use", "sensors.read", "sensors.write", "sensors.manage"}),
@@ -65,10 +66,7 @@ def create_user(username: str, password: str, role: str, actor: str = "system") 
                 raise RBACError("Username already exists") from exc
             raise
         user_id = cursor.lastrowid
-        conn.execute(
-            "INSERT INTO audit_logs (actor, action, details) VALUES (?, ?, ?)",
-            (actor, "user.created", f"user_id={user_id}; role={role}"),
-        )
+        append_audit_log(conn, actor, "user.created", f"user_id={user_id}; role={role}")
         conn.commit()
     return {"id": user_id, "username": username, "role": role, "is_active": True}
 
@@ -94,9 +92,6 @@ def set_user_active(user_id: int, active: bool, actor: str = "system") -> bool:
     with get_connection() as conn:
         cursor = conn.execute("UPDATE users SET is_active = ? WHERE id = ? AND is_active != ?", (int(active), user_id, int(active)))
         if cursor.rowcount:
-            conn.execute(
-                "INSERT INTO audit_logs (actor, action, details) VALUES (?, ?, ?)",
-                (actor, "user.activation_changed", f"user_id={user_id}; active={int(active)}"),
-            )
+            append_audit_log(conn, actor, "user.activation_changed", f"user_id={user_id}; active={int(active)}")
         conn.commit()
         return cursor.rowcount == 1

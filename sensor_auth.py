@@ -5,6 +5,7 @@ import hashlib
 import re
 import secrets
 from database import get_connection
+from audit_integrity import append_audit_log
 
 _IDENT = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 _PLATFORMS = {"windows", "linux", "android", "macos"}
@@ -40,10 +41,7 @@ def create_sensor_credential(sensor_id: str, hostname: str, platform: str, actor
                 "INSERT INTO sensor_credentials(sensor_id,platform,hostname,token_hash,created_by) VALUES(?,?,?,?,?)",
                 (sensor_id, platform, hostname, digest, actor),
             )
-        conn.execute(
-            "INSERT INTO audit_logs(actor,action,details) VALUES(?,?,?)",
-            (actor, "sensor.credential_created", f"sensor_id={sensor_id}; platform={platform}; hostname={hostname}"),
-        )
+        append_audit_log(conn, actor, "sensor.credential_created", f"sensor_id={sensor_id}; platform={platform}; hostname={hostname}")
         conn.commit()
     # The plaintext token is returned exactly once and is never stored.
     return {"sensor_id": sensor_id, "platform": platform, "hostname": hostname, "token": token}
@@ -73,10 +71,7 @@ def revoke_sensor_credential(sensor_id: str, actor: str) -> bool:
             (sensor_id,),
         )
         if cur.rowcount:
-            conn.execute(
-                "INSERT INTO audit_logs(actor,action,details) VALUES(?,?,?)",
-                (actor, "sensor.credential_revoked", f"sensor_id={sensor_id}"),
-            )
+            append_audit_log(conn, actor, "sensor.credential_revoked", f"sensor_id={sensor_id}")
         conn.commit()
         return cur.rowcount == 1
 

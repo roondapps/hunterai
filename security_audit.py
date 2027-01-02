@@ -9,6 +9,7 @@ import hashlib
 import json
 
 from database import get_connection
+from audit_integrity import append_audit_log
 
 ALLOWED_EVENTS = {"auth.login_failed", "auth.login_succeeded"}
 
@@ -32,8 +33,5 @@ def record_auth_event(
         "client_fingerprint": _fingerprint(client_host),
     }
     with get_connection() as conn:
-        conn.execute(
-            "INSERT INTO audit_logs (actor, action, details) VALUES (?, ?, ?)",
-            ("system", event, json.dumps(details, sort_keys=True)),
-        )
+        append_audit_log(conn, "system", event, json.dumps(details, sort_keys=True))
         conn.commit()

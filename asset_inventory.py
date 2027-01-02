@@ -5,6 +5,7 @@ import json
 from urllib.parse import urlsplit, urlunsplit
 
 from database import get_connection
+from audit_integrity import append_audit_log
 from scope_policy import ScopePolicy
 
 
@@ -89,10 +90,7 @@ def add_asset(
             "SELECT * FROM assets WHERE program_id = ? AND asset_url = ?",
             (program_id, normalized_url),
         ).fetchone()
-        conn.execute(
-            "INSERT INTO audit_logs (actor, action, details) VALUES (?, ?, ?)",
-            (actor, "asset.recorded", f'{{"program_id": {program_id}, "asset_id": {row["id"]}, "source": "{discovery_source}"}}'),
-        )
+        append_audit_log(conn, actor, "asset.recorded", json.dumps({"program_id": program_id, "asset_id": row["id"], "source": discovery_source}, sort_keys=True))
         conn.commit()
     return dict(row)
 
@@ -121,9 +119,6 @@ def delete_asset(asset_id: int, actor: str = "local-operator") -> bool:
         if row is None:
             return False
         conn.execute("DELETE FROM assets WHERE id = ?", (asset_id,))
-        conn.execute(
-            "INSERT INTO audit_logs (actor, action, details) VALUES (?, ?, ?)",
-            (actor, "asset.deleted", f'{{"asset_id": {asset_id}, "program_id": {row["program_id"]}}}'),
-        )
+        append_audit_log(conn, actor, "asset.deleted", json.dumps({"asset_id": asset_id, "program_id": row["program_id"]}, sort_keys=True))
         conn.commit()
     return True

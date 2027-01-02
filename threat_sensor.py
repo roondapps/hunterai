@@ -8,6 +8,7 @@ import statistics
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from database import get_connection
+from audit_integrity import append_audit_log
 
 _ALLOWED_TYPES = {"process_start", "file_change", "network_connection", "security_control_change", "backup_change", "identity_change"}
 _ALLOWED_PLATFORMS = {"windows", "linux", "android", "macos", "unknown"}
@@ -208,10 +209,7 @@ def update_threat_incident_status(incident_id: int, status: str, actor: str) -> 
                 "UPDATE threat_incidents SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
                 (status, incident_id),
             )
-            conn.execute(
-                "INSERT INTO audit_logs(actor,action,details) VALUES(?,?,?)",
-                (actor, "sensor.incident_status_changed", f"incident_id={incident_id}; from={row['status']}; to={status}"),
-            )
+            append_audit_log(conn, actor, "sensor.incident_status_changed", f"incident_id={incident_id}; from={row['status']}; to={status}")
         conn.commit()
         updated = conn.execute("SELECT * FROM threat_incidents WHERE id=?", (incident_id,)).fetchone()
         result = dict(updated)
@@ -263,10 +261,7 @@ def ingest_sensor_event(payload: dict[str, Any], actor: str) -> dict:
                 "Sensor melaporkan perubahan konfigurasi keamanan perangkat. Pastikan perubahan sesuai jadwal dan persetujuan.",
             ))
         alerts.extend(_correlate_event(conn, event, event_id))
-        conn.execute(
-            "INSERT INTO audit_logs(actor,action,details) VALUES(?,?,?)",
-            (actor, "sensor.event_ingested", f"event_id={event_id}; sensor_id={event['sensor_id']}; platform={event['platform']}; type={event['event_type']}"),
-        )
+        append_audit_log(conn, actor, "sensor.event_ingested", f"event_id={event_id}; sensor_id={event['sensor_id']}; platform={event['platform']}; type={event['event_type']}")
         conn.commit()
         return {"event_id": event_id, "duplicate": False, "alerts": alerts}
 
