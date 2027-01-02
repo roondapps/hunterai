@@ -172,11 +172,19 @@ def list_approvals(status: str | None = None) -> list[dict]:
 def list_audit_logs(limit: int = 100) -> list[dict]:
     safe_limit = max(1, min(int(limit), 500))
     with get_connection() as conn:
-        rows = conn.execute(
-            "SELECT id, actor, action, details, created_at, integrity_prev_hash, integrity_hash "
-            "FROM audit_logs ORDER BY id DESC LIMIT ?", (safe_limit,)
-        ).fetchall()
-        integrity = verify_audit_chain(conn)
-        statuses = {item["id"]: item["integrity_status"] for item in integrity["rows"]}
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(audit_logs)")}
+        if {"integrity_prev_hash", "integrity_hash"}.issubset(columns):
+            rows = conn.execute(
+                "SELECT id, actor, action, details, created_at, integrity_prev_hash, integrity_hash "
+                "FROM audit_logs ORDER BY id DESC LIMIT ?", (safe_limit,)
+            ).fetchall()
+            integrity = verify_audit_chain(conn)
+            statuses = {item["id"]: item["integrity_status"] for item in integrity["rows"]}
+        else:
+            rows = conn.execute(
+                "SELECT id, actor, action, details, created_at FROM audit_logs "
+                "ORDER BY id DESC LIMIT ?", (safe_limit,)
+            ).fetchall()
+            statuses = {}
     return [{**dict(row), "integrity_status": statuses.get(row["id"], "legacy_unverified")}
             for row in rows]
