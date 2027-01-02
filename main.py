@@ -853,14 +853,17 @@ def perform_scan(program_id: int, scan_job_id: int):
                         continue
                 else:
                     resolved_addresses = []
+                # C++ HTTP tools require an explicit IPv4 pin from this validated
+                # resolution snapshot; they must not perform an independent DNS lookup.
+                pinned_ipv4 = next(
+                    (address for address in resolved_addresses
+                     if ipaddress.ip_address(address).version == 4),
+                    None,
+                )
                 add_log(f"[*] Memproses scope ({scan_type}): {base_url}")
 
                 if scan_plan["port_assessment"] and not is_wildcard_root:
-                    port_scan_ip = next(
-                        (address for address in resolved_addresses
-                         if ipaddress.ip_address(address).version == 4),
-                        None,
-                    )
+                    port_scan_ip = pinned_ipv4
                     if port_scan_ip is None:
                         add_log("[-] Port assessment dilewati: tidak ada alamat IPv4 publik yang tervalidasi.")
                     else:
@@ -937,8 +940,11 @@ def perform_scan(program_id: int, scan_job_id: int):
                         if not policy.is_allowed_url(base_url):
                             add_log("[-] Path discovery dihentikan karena scope berubah.")
                             continue
+                        if pinned_ipv4 is None:
+                            add_log("[-] Path discovery dilewati: tidak ada IPv4 publik tervalidasi untuk pin koneksi.")
+                            continue
                         result = subprocess.run(
-                            ["./tools/deep_recon", base_url, "tools/deep_wordlist.txt"],
+                            ["./tools/deep_recon", base_url, pinned_ipv4, "tools/deep_wordlist.txt"],
                             capture_output=True, text=True, timeout=300, check=False
                         )
                         for line in result.stdout.splitlines():
@@ -1046,10 +1052,18 @@ def perform_scan(program_id: int, scan_job_id: int):
                         )
                         conn.commit()
                         continue
-                    resolve_public_target(target_url)
+                    target_addresses = resolve_public_target(target_url)
+                    target_pinned_ipv4 = next(
+                        (address for address in target_addresses
+                         if ipaddress.ip_address(address).version == 4),
+                        None,
+                    )
+                    if target_pinned_ipv4 is None:
+                        add_log("[-] Reflection review dilewati: tidak ada IPv4 publik tervalidasi untuk pin koneksi.")
+                        continue
                     try:
                         result = subprocess.run(
-                            ["./tools/cpp_web_fuzzer", target_url],
+                            ["./tools/cpp_web_fuzzer", target_url, target_pinned_ipv4],
                             capture_output=True, text=True, timeout=120, check=False
                         )
                     except (OSError, subprocess.SubprocessError) as exc:
