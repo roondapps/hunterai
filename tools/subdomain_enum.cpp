@@ -28,7 +28,7 @@ int main(int argc, char* argv[]) {
     }
 
     hunterai::ResponseBuffer response;
-    hunterai::configure_safe_http(curl, url, &response, 15L);
+    hunterai::configure_safe_http_external(curl, url, &response, 15L);
     const CURLcode result = curl_easy_perform(curl);
     long status = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
