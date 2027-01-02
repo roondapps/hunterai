@@ -47,6 +47,8 @@ def _parse_scope_entry(value: str) -> ScopeEntry | None:
             return None
         if parsed.username or parsed.password or not parsed.hostname:
             return None
+        if parsed.hostname.endswith(".."):
+            return None
         host = parsed.hostname.rstrip(".").lower().encode("idna").decode("ascii")
         port = parsed.port
         if port is not None and not (1 <= port <= 65535):
@@ -105,6 +107,8 @@ class ScopePolicy:
             if parsed.scheme.lower() not in {"http", "https"}:
                 return False
             if parsed.username or parsed.password or not parsed.hostname:
+                return False
+            if parsed.hostname.endswith(".."):
                 return False
             host = parsed.hostname.rstrip(".").lower().encode("idna").decode("ascii")
             port = parsed.port
