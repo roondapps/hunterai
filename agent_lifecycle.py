@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from database import get_connection
+from audit_integrity import verify_audit_chain
 from audit_integrity import append_audit_log
 from scope_policy import ScopePolicy
 
@@ -172,7 +173,10 @@ def list_audit_logs(limit: int = 100) -> list[dict]:
     safe_limit = max(1, min(int(limit), 500))
     with get_connection() as conn:
         rows = conn.execute(
-            "SELECT id, actor, action, details, created_at FROM audit_logs "
-            "ORDER BY id DESC LIMIT ?", (safe_limit,)
+            "SELECT id, actor, action, details, created_at, integrity_prev_hash, integrity_hash "
+            "FROM audit_logs ORDER BY id DESC LIMIT ?", (safe_limit,)
         ).fetchall()
-    return [dict(row) for row in rows]
+        integrity = verify_audit_chain(conn)
+        statuses = {item["id"]: item["integrity_status"] for item in integrity["rows"]}
+    return [{**dict(row), "integrity_status": statuses.get(row["id"], "legacy_unverified")}
+            for row in rows]
