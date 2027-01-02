@@ -10,7 +10,7 @@
 using namespace std;
 
 mutex print_mutex;
-string base_url_global;
+string base_url_global;\nstring pinned_ip_global;
 size_t soft_404_len = 0;
 
 static void check_path(const string& path) {
@@ -21,7 +21,7 @@ static void check_path(const string& path) {
     while (!normalized.empty() && normalized.front() == '/') normalized.erase(0, 1);
     const string url = base_url_global + "/" + normalized;
     hunterai::ResponseBuffer response;
-    hunterai::configure_safe_http(curl, url, &response, 8L);
+    if (!hunterai::configure_safe_http(curl, url, pinned_ip_global, &response, 8L)) {\n        curl_easy_cleanup(curl);\n        return;\n    }
 
     const CURLcode result = curl_easy_perform(curl);
     long status = 0;
@@ -52,14 +52,14 @@ int main(int argc, char* argv[]) {
         cerr << "Usage: ./deep_recon <authorized_base_url> <wordlist.txt>\n";
         return 2;
     }
-    base_url_global = argv[1];
+    base_url_global = argv[1];\n    pinned_ip_global = argv[2];
     if (base_url_global.rfind("http://", 0) != 0 &&
         base_url_global.rfind("https://", 0) != 0) {
         cerr << "Only HTTP(S) URLs are accepted.\n";
         return 2;
     }
 
-    ifstream infile(argv[2]);
+    ifstream infile(argv[3]);
     if (!infile) {
         cerr << "Unable to open wordlist.\n";
         return 2;
@@ -73,7 +73,7 @@ int main(int argc, char* argv[]) {
             const string dummy_url = base_url_global +
                 "/hunterai_missing_path_baseline_739184";
             hunterai::ResponseBuffer response;
-            hunterai::configure_safe_http(curl, dummy_url, &response, 8L);
+            if (hunterai::configure_safe_http(curl, dummy_url, pinned_ip_global, &response, 8L)) {\n                curl_easy_perform(curl);\n            }
             curl_easy_perform(curl);
             soft_404_len = response.body.size();
             curl_easy_cleanup(curl);
