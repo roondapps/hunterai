@@ -26,7 +26,10 @@ static bool check_reflection(const string& base_url, const string& pinned_ip, co
     curl_free(encoded_marker);
 
     hunterai::ResponseBuffer response;
-    if (!hunterai::configure_safe_http(curl, url, pinned_ip, &response, 8L)) {\n        curl_easy_cleanup(curl);\n        return false;\n    }
+    if (!hunterai::configure_safe_http(curl, url, pinned_ip, &response, 8L)) {
+        curl_easy_cleanup(curl);
+        return false;
+    }
     const CURLcode result = curl_easy_perform(curl);
     long status = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
@@ -36,12 +39,15 @@ static bool check_reflection(const string& base_url, const string& pinned_ip, co
     if (reflected) {
         cout << "[REVIEW] Reflected inert marker | Param: " << param
              << " | HTTP: " << status
-             << " | Manual context/encoding review required.\n";
+             << " | Manual context/encoding review required.
+";
     } else if (response.limit_exceeded) {
-        cerr << "[INFO] Response exceeded 1 MiB; skipped: " << param << "\n";
+        cerr << "[INFO] Response exceeded 1 MiB; skipped: " << param << "
+";
     } else if (result != CURLE_OK) {
         cerr << "[INFO] Request skipped for " << param << ": "
-             << curl_easy_strerror(result) << "\n";
+             << curl_easy_strerror(result) << "
+";
     }
 
     curl_easy_cleanup(curl);
@@ -49,24 +55,29 @@ static bool check_reflection(const string& base_url, const string& pinned_ip, co
 }
 
 int main(int argc, char* argv[]) {
-    if (argc != 2) {
-        cerr << "Usage: ./cpp_web_fuzzer <authorized_base_url>\n";
+    if (argc != 3) {
+        cerr << "Usage: ./cpp_web_fuzzer <authorized_base_url> <validated_public_ipv4>
+";
         return 2;
     }
 
-    const string base_url = argv[1];\n    const string pinned_ip = argv[2];
+    const string base_url = argv[1];
+    const string pinned_ip = argv[2];
     if (base_url.rfind("http://", 0) != 0 &&
         base_url.rfind("https://", 0) != 0) {
-        cerr << "Only HTTP(S) URLs are accepted.\n";
+        cerr << "Only HTTP(S) URLs are accepted.
+";
         return 2;
     }
 
     curl_global_init(CURL_GLOBAL_DEFAULT);
-    cout << "[*] Safe reflection review started (inert marker only).\n";
+    cout << "[*] Safe reflection review started (inert marker only).
+";
     for (const string& param : vector<string>{"q", "search", "id"}) {
-        check_reflection(base_url, param);
+        check_reflection(base_url, pinned_ip, param);
     }
     curl_global_cleanup();
-    cout << "[*] Safe reflection review completed. Signals require human verification.\n";
+    cout << "[*] Safe reflection review completed. Signals require human verification.
+";
     return 0;
 }
